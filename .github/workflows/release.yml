@@ -87,7 +87,8 @@ jobs:
           retention-days: 5
 
   # Opens the disk image the way a user would and launches the app from it, on each kind of Mac
-  # and on the oldest and newest macOS that GitHub offers.
+  # and on the oldest and newest macOS that GitHub offers. xcode-27 is GitHub's preview image
+  # for macOS 27; once a macos-27 label exists, use that instead.
   smoke:
     name: Launch from the disk image (${{ matrix.runner }})
     needs: build
@@ -96,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+        runner: [macos-15, macos-15-intel, macos-26, macos-26-intel, xcode-27]
     steps:
       - uses: actions/checkout@v7
         with:
