@@ -70,9 +70,15 @@ enum PreviewRenderer {
         ][severity]
         let cores: [Double] = [0.82, 0.64, 0.71, 0.33, 0.18, 0.09, 0.27, 0.12, 0.05, 0.02]
         snapshot.cpu = CPUSample(total: 0.34, user: 0.23, system: 0.11, perCore: cores)
-        snapshot.cpuHistory = (0..<Snapshot.historyLength).map { 0.3 + 0.25 * sin(Double($0) / 4) + 0.1 * sin(Double($0) * 1.7) }
-        snapshot.memoryHistory = (0..<Snapshot.historyLength).map {
-            usedShare[severity] - 0.12 + 0.12 * Double($0) / Double(Snapshot.historyLength) + 0.01 * sin(Double($0))
+        // Typed step by step: Swift 6.3, which the CI runners use, cannot type-check these as one expression.
+        snapshot.cpuHistory = (0..<Snapshot.historyLength).map { (step: Int) -> Double in
+            let x = Double(step)
+            return 0.3 + 0.25 * sin(x / 4) + 0.1 * sin(x * 1.7)
+        }
+        let memoryBase: Double = usedShare[severity] - 0.12
+        snapshot.memoryHistory = (0..<Snapshot.historyLength).map { (step: Int) -> Double in
+            let x = Double(step)
+            return memoryBase + 0.12 * x / Double(Snapshot.historyLength) + 0.01 * sin(x)
         }
         snapshot.instantStage = [.calm, .soft, .hard][severity]
         snapshot.stage = snapshot.instantStage
