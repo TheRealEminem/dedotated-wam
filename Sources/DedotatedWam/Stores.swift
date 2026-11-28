@@ -204,6 +204,30 @@ private extension JSONDecoder {
     }()
 }
 
+// MARK: - Throttling record
+
+/// Past spells of heat throttling, kept on disk so "how hot does it get before this Mac slows
+/// down" builds up over days rather than starting again at every launch.
+final class ThrottleStore {
+    private let fileURL: URL?
+
+    /// - Parameter persist: false keeps nothing on disk (previews, the drill, one-off readouts).
+    init(persist: Bool) {
+        fileURL = persist ? AppPaths.supportDirectory.appendingPathComponent("throttling.json") : nil
+    }
+
+    func load() -> [ThrottleEpisode] {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return [] }
+        return (try? JSONDecoder.withDates.decode([ThrottleEpisode].self, from: data)) ?? []
+    }
+
+    /// Callable from any thread; the monitor calls it when a spell ends.
+    func save(_ episodes: [ThrottleEpisode]) {
+        guard let fileURL, let data = try? JSONEncoder.withDates.encode(episodes) else { return }
+        try? data.write(to: fileURL, options: .atomic)
+    }
+}
+
 // MARK: - Installed apps
 
 enum InstalledApps {

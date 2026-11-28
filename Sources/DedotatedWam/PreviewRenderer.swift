@@ -37,6 +37,17 @@ enum PreviewRenderer {
             dark: false,
             to: directory.appendingPathComponent("popover-processes.png")
         )
+        // The cleaner looks in a pretend home folder built for the occasion, never the real one.
+        let pretendHome = makePretendHome()
+        let cleaner = CleanerModel(home: pretendHome, runningApps: { ["com.google.Chrome"] })
+        cleaner.scanNow()
+        for (section, name) in [(DetailSection.cpu, "details-cpu"), (.storage, "details-storage"), (.heat, "details-heat")] {
+            let view = DetailsView(monitor: monitor, store: store, log: log, section: section, cleaner: cleaner)
+            render(view, dark: false, to: directory.appendingPathComponent("\(name).png"))
+        }
+        // The cleaner sits below the fold of the Storage tab, so it gets a picture of its own.
+        render(CleanerCard(model: cleaner).padding(16).frame(width: DetailsView.size.width), dark: false, to: directory.appendingPathComponent("details-cleaner.png"))
+        try? FileManager.default.removeItem(at: pretendHome)
         for (index, name) in ["settings-general", "settings-autoclose", "settings-priorities", "settings-activity"].enumerated() {
             let view = SettingsView(monitor: monitor, store: store, log: log, tab: index)
             render(view, dark: false, to: directory.appendingPathComponent("\(name).png"))
@@ -95,7 +106,150 @@ enum PreviewRenderer {
             RunningProcess(pid: 2007, name: "mds_stores", footprint: 220 << 20, treeFootprint: 220 << 20, isProtected: true),
         ]
         snapshot.queue = TriagePlanner.queue(settings: settings, apps: snapshot.apps, processes: snapshot.processes, selfBundleID: AppPaths.bundleID)
+        fillCPUUsers(&snapshot)
+        fillStorage(&snapshot)
+        fillHeat(&snapshot, hot: severity == 2)
         return snapshot
+    }
+
+    /// A throwaway folder laid out like a home folder with a few caches in it, for the cleaner preview.
+    private static func makePretendHome() -> URL {
+        let manager = FileManager.default
+        let home = manager.temporaryDirectory.appendingPathComponent("wam-preview-home-\(UUID().uuidString)", isDirectory: true)
+        let megabyte = 1 << 20
+        let files: [(path: String, bytes: Int, daysOld: Int)] = [
+            ("Library/Developer/Xcode/DerivedData/Example-abc/Build/objects.bin", 23 * megabyte, 2),
+            ("Library/Caches/Homebrew/downloads/example-1.2.tar.gz", 9 * megabyte, 12),
+            ("Library/Caches/pip/http/a/b/wheel.bin", 5 * megabyte, 20),
+            (".npm/_cacache/content-v2/sha512/aa/package.tgz", 3 * megabyte, 5),
+            ("Library/Caches/Google/Chrome/Default/Cache/data_1", 4 * megabyte, 1),
+            ("Library/Caches/org.example.Editor/thumbnails.db", 6 * megabyte, 9),
+            ("Library/Logs/Example/old.log", megabyte / 2, 90),
+            ("Library/Logs/Example/today.log", megabyte / 4, 0),
+        ]
+        for file in files {
+            let url = home.appendingPathComponent(file.path)
+            try? manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // Noise, so the disk cannot store it as nothing.
+            var bytes = [UInt8](repeating: 0, count: file.bytes)
+            var noise: UInt64 = 0x9E37_79B9_7F4A_7C15
+            for index in stride(from: 0, to: bytes.count, by: 4096) {
+                noise = noise &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                bytes[index] = UInt8(truncatingIfNeeded: noise >> 33)
+            }
+            try? Data(bytes).write(to: url)
+            let date = Date().addingTimeInterval(-Double(file.daysOld) * 86_400)
+            try? manager.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+        return home
+    }
+
+    /// Temperatures now and over a made-up hour with one hot spell, and a few past spells of throttling.
+    private static func fillHeat(_ snapshot: inout Snapshot, hot: Bool) {
+        let now = Date()
+        var timeline = TemperatureHistory(capacity: 600)
+        var latest = TemperatureHeadlines()
+        var level = ThrottleLevel.none
+        for step in 0..<600 {
+            let time = Double(step)
+            // Warm, then a hard job that pushes the CPU into throttling, then cooling off.
+            let effort = step > 380 && step < 500 ? 1.0 : (step >= 500 && !hot ? max(0, 1 - (time - 500) / 25) : (hot && step >= 500 ? 1.0 : 0.0))
+            let cpu = 58 + 9 * sin(time / 37) + 46 * effort + 2 * sin(time / 3)
+            level = step > 392 && step < 515 ? (step > 430 && step < 505 ? .moderate : .light) : (hot && step >= 515 ? .moderate : .none)
+            latest = TemperatureHeadlines(
+                cpuDetail: CPUTemperature(hottest: cpu, average: cpu - 13, sensorCount: 12),
+                gpu: cpu - 16 - 4 * effort,
+                battery: 31 + 3.5 * Double(step) / 600 + 0.3 * sin(time / 50),
+                enclosure: 29 + 5 * Double(step) / 600 + 2 * effort,
+                ssd: 38 + 6 * effort + 2 * sin(time / 80)
+            )
+            timeline.append(now.addingTimeInterval((time - 599) * 6), headlines: latest, level: level)
+        }
+        snapshot.heatTimeline = timeline
+        snapshot.temperatures = latest
+        snapshot.throttle = ThrottleReading(thermalState: level == .none ? 0 : 1, pressure: level == .none ? .nominal : .heavy)
+
+        let day: TimeInterval = 86_400
+        func spell(_ ago: TimeInterval, _ length: TimeInterval, _ cpu: Double, _ highest: ThrottleLevel) -> ThrottleEpisode {
+            ThrottleEpisode(
+                start: now.addingTimeInterval(-ago), end: now.addingTimeInterval(-ago + length), highestLevel: highest,
+                atStart: ThrottleTemperatures(cpu: cpu, enclosure: 33.5, battery: 34),
+                peak: ThrottleTemperatures(cpu: cpu + 3, enclosure: 36, battery: 35)
+            )
+        }
+        let tracker = ThrottleTracker(episodes: [
+            spell(3 * day, 310, 101, .light), spell(2 * day + 4000, 95, 104, .light),
+            spell(day + 9000, 840, 103, .moderate), spell(20 * 60, 740, 102, .moderate),
+        ])
+        snapshot.throttleEpisodes = tracker.allEpisodes
+        snapshot.throttleOnset = tracker.onsetSummary()
+        snapshot.sensors = [
+            TemperatureSensor(name: "CPU core 1", role: .cpu, celsius: latest.cpu ?? 60, source: .smc),
+            TemperatureSensor(name: "Battery cell 1", role: .battery, celsius: latest.battery ?? 33, source: .smc),
+        ]
+    }
+
+    /// Drives, disk speed and swap, with an hour of made-up reading and writing.
+    private static func fillStorage(_ snapshot: inout Snapshot) {
+        let gigabyte: UInt64 = 1_000_000_000
+        snapshot.volumes = [
+            DiskVolume(name: "Macintosh HD", mountPath: "/", totalBytes: 494 * gigabyte, availableBytes: 61 * gigabyte, freeBytes: 48 * gigabyte, isStartup: true, isInternal: true),
+            DiskVolume(name: "Backup", mountPath: "/Volumes/Backup", totalBytes: 2000 * gigabyte, availableBytes: 1310 * gigabyte, freeBytes: 1310 * gigabyte, isInternal: false, isEjectable: true),
+        ]
+        let now = Date()
+        snapshot.diskTimeline = (0..<900).map { step in
+            let time = Double(step)
+            let burst = step > 610 && step < 680 ? 310_000_000.0 : 0
+            return DiskPoint(
+                date: now.addingTimeInterval((time - 899) * 2),
+                read: max(0, 14_000_000 + 11_000_000 * sin(time / 31) + burst * 0.45 + 6_000_000 * sin(time / 3.3)),
+                write: max(0, 6_000_000 + 5_000_000 * sin(time / 17 + 1) + burst + 2_000_000 * sin(time / 2.1))
+            )
+        }
+        let last = snapshot.diskTimeline?.last
+        snapshot.disk = DiskIOSample(readPerSecond: last?.read, writePerSecond: last?.write, totalRead: 1_240 * gigabyte, totalWritten: 812 * gigabyte, driveCount: 2)
+        snapshot.swap = SwapUsage(
+            usedBytes: snapshot.memory.swapUsed, allocatedBytes: snapshot.memory.swapTotal,
+            freeBytes: snapshot.memory.swapTotal - snapshot.memory.swapUsed, isEncrypted: true, fileCount: 8, bytesOnDisk: snapshot.memory.swapTotal
+        )
+    }
+
+    /// Who is using the CPU, now and over a made-up hour, built from the made-up apps.
+    private static func fillCPUUsers(_ snapshot: inout Snapshot) {
+        let cores = Double(snapshot.cpu.perCore.count)
+        var cast: [(consumer: CPUConsumer, bundleID: String?, wave: Double, swing: Double)] = []
+        let levels: [Double] = [138, 71, 42, 24, 11, 6.4]
+        for (index, app) in snapshot.apps.prefix(4).enumerated() {
+            let consumer = CPUConsumer(id: CPUConsumer.appID(name: app.name), name: app.name, kind: .app, pid: app.pid, processCount: [14, 6, 3, 1][index], percent: levels[index])
+            cast.append((consumer, app.bundleID, Double(index) * 1.9, [0.55, 0.8, 0.35, 0.6][index]))
+        }
+        cast.append((CPUConsumer(id: CPUConsumer.processID(name: "WindowServer"), name: "WindowServer", kind: .process, pid: nil, processCount: 1, percent: 31), nil, 0.7, 0.25))
+        cast.append((CPUConsumer(id: CPUConsumer.processID(name: "example-model-runner"), name: "example-model-runner", kind: .process, pid: 2001, processCount: 1, percent: 18), nil, 4.1, 0.9))
+        cast.append((CPUConsumer(id: CPUConsumer.unattributedID, name: CPUConsumer.unattributedName, kind: .unattributed, pid: nil, processCount: 0, percent: 9), nil, 2.6, 0.3))
+
+        snapshot.cpuUsers = cast.map { member in
+            CPUUser(
+                consumer: member.consumer, bundleID: member.bundleID, footprint: 0,
+                isProtected: member.consumer.name == "WindowServer", canQuit: member.consumer.pid != nil && member.consumer.name != "WindowServer"
+            )
+        }
+        .sorted { $0.consumer.percent > $1.consumer.percent }
+
+        var timeline = CPUHistory(capacity: 600, topCount: 10)
+        let now = Date()
+        for step in 0..<600 {
+            let time = Double(step)
+            // A quiet stretch, a busy middle and a spike near the end, so the chart has a shape to read.
+            let busy = 0.55 + 0.45 * sin(time / 70) + (step > 470 && step < 520 ? 0.9 : 0)
+            let consumers = cast.map { member -> CPUConsumer in
+                var consumer = member.consumer
+                consumer.percent = max(0, member.consumer.percent * (0.5 + busy * (0.5 + member.swing * sin(time / 23 + member.wave))))
+                return consumer
+            }
+            let total = min(cores * 100, consumers.reduce(0) { $0 + $1.percent } + 12 + 6 * sin(time / 9))
+            timeline.append(date: now.addingTimeInterval((time - 599) * 6), totalPercent: total, consumers: consumers)
+        }
+        snapshot.cpuTimeline = timeline
     }
 
     // MARK: Rendering

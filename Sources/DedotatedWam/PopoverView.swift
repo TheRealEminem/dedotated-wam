@@ -10,6 +10,11 @@ enum Palette {
     static let compressed = Color(nsColor: .systemPink)
     static let cached = Color.primary.opacity(0.28)
     static let free = Color.primary.opacity(0.1)
+    /// Colours for the lines and layers of a chart, in order.
+    static let series: [Color] = [
+        Color(nsColor: .systemBlue), Color(nsColor: .systemOrange), Color(nsColor: .systemGreen),
+        Color(nsColor: .systemPink), Color(nsColor: .systemPurple),
+    ]
 
     static func severity(_ level: Int) -> Color {
         switch level {
@@ -36,6 +41,8 @@ struct PopoverView: View {
     @ObservedObject var store: SettingsStore
     @ObservedObject var log: ActivityLog
     var openSettings: () -> Void
+    /// Opens the details window on one of its sections.
+    var openDetails: (DetailSection) -> Void = { _ in }
     /// Preview rendering only: shows this app's row already asking for confirmation.
     var confirmingPid: pid_t?
     /// Preview rendering only: opens the list on Processes.
@@ -47,10 +54,11 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             MemoryCard(snapshot: snapshot)
-            CPUCard(snapshot: snapshot)
+            CPUCard(snapshot: snapshot) { openDetails(.cpu) }
             if let battery = snapshot.battery {
-                BatteryCard(battery: battery)
+                BatteryCard(battery: battery) { openDetails(.heat) }
             }
+            MoreCard(snapshot: snapshot, heat: Heat(store.settings), open: openDetails)
             AppsCard(snapshot: snapshot, settings: store.settings, log: log, confirmingPid: confirmingPid, showProcesses: startOnProcesses)
             AutoCloseCard(snapshot: snapshot, store: store, lastEntry: log.entries.first)
             footer
@@ -89,21 +97,39 @@ struct PopoverView: View {
 
 // MARK: - Cards
 
-private struct Card<Content: View>: View {
-    @ViewBuilder var content: Content
+struct Card<Content: View>: View {
+    /// Set on cards that open the details window when clicked.
+    var action: (() -> Void)?
+    var content: Content
+    @Local private var hovering = false
+
+    init(action: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.action = action
+        self.content = content()
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) { content }
+        let card = VStack(alignment: .leading, spacing: 8) { content }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(Color.primary.opacity(hovering ? 0.09 : 0.055), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        if let action {
+            Button(action: action) { card.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help("Show details")
+        } else {
+            card
+        }
     }
 }
 
-private struct CardTitle: View {
+struct CardTitle: View {
     var title: String
     var value: String
     var detail: String?
+    /// A small arrow after the title, on cards that open the details window.
+    var opens = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -111,6 +137,12 @@ private struct CardTitle: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
+            if opens {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
             Spacer()
             if let detail {
                 Text(detail)
@@ -193,14 +225,16 @@ private struct MemoryCard: View {
 
 private struct CPUCard: View {
     var snapshot: Snapshot
+    var open: () -> Void
 
     var body: some View {
         let cpu = snapshot.cpu
-        Card {
+        Card(action: open) {
             CardTitle(
                 title: "CPU",
                 value: "\(Int((cpu.total * 100).rounded()))%",
-                detail: "user \(Int((cpu.user * 100).rounded()))% · system \(Int((cpu.system * 100).rounded()))%"
+                detail: "user \(Int((cpu.user * 100).rounded()))% · system \(Int((cpu.system * 100).rounded()))%",
+                opens: true
             )
             HStack(alignment: .bottom, spacing: 10) {
                 Sparkline(values: snapshot.cpuHistory, color: Palette.app)
@@ -224,14 +258,16 @@ private struct CPUCard: View {
 
 private struct BatteryCard: View {
     var battery: BatterySample
+    var open: () -> Void
 
     var body: some View {
         let color = battery.severity == 0 ? Color(nsColor: .systemGreen) : Palette.severity(battery.severity)
-        Card {
+        Card(action: open) {
             CardTitle(
                 title: "Battery",
                 value: "\(battery.percent)%",
-                detail: [battery.stateLabel, battery.remainingLabel].compactMap { $0 }.joined(separator: " · ")
+                detail: [battery.stateLabel, battery.remainingLabel].compactMap { $0 }.joined(separator: " · "),
+                opens: true
             )
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
@@ -349,8 +385,8 @@ private struct AppsCard: View {
     }
 }
 
-/// One line in the "Biggest" list: an app or a single process, with quit buttons on hover.
-private struct ClosableRow: View {
+/// One line in a list of apps or processes, with quit buttons on hover.
+struct ClosableRow: View {
     var pid: pid_t
     var name: String
     var bundleID: String?
@@ -360,13 +396,40 @@ private struct ClosableRow: View {
     var caption: String?
     var tag: (text: String, color: Color)?
     var footprint: UInt64
+    /// What to show at the end of the row. Nil shows the memory footprint.
+    var value: String?
     /// Protected rows can still be quit from here, but only after a second, explicit click.
     var isProtected: Bool
+    /// False hides the quit buttons, for rows that are not one thing this user can end.
+    var canQuit: Bool
     var share: Double
     var log: ActivityLog
+    /// Where the quit was asked for, as the activity log words it.
+    var origin: String
     /// The quit the user has asked for on a protected row and not yet confirmed.
     @Local var pending: CloseMethod?
     @Local private var hovering = false
+
+    init(
+        pid: pid_t, name: String, bundleID: String?, icon: NSImage?, caption: String?, tag: (text: String, color: Color)?,
+        footprint: UInt64, value: String? = nil, isProtected: Bool, canQuit: Bool = true, share: Double, log: ActivityLog,
+        origin: String = "the menu bar popover", pending: CloseMethod? = nil
+    ) {
+        self.pid = pid
+        self.name = name
+        self.bundleID = bundleID
+        self.icon = icon
+        self.caption = caption
+        self.tag = tag
+        self.footprint = footprint
+        self.value = value
+        self.isProtected = isProtected
+        self.canQuit = canQuit
+        self.share = share
+        self.log = log
+        self.origin = origin
+        _pending = Local(wrappedValue: pending)
+    }
 
     var body: some View {
         HStack(spacing: 7) {
@@ -434,7 +497,7 @@ private struct ClosableRow: View {
                 .fixedSize()
         }
         Spacer(minLength: 4)
-        if hovering {
+        if hovering && canQuit {
             Button {
                 request(.polite)
             } label: {
@@ -450,7 +513,7 @@ private struct ClosableRow: View {
                 ? "Force quit \(name). It is protected, so you will be asked to confirm."
                 : "Force quit \(name). Unsaved work in it is lost.")
         }
-        Text(ByteFormat.string(footprint))
+        Text(value ?? ByteFormat.string(footprint))
             .font(.system(size: 11).monospacedDigit())
             .foregroundStyle(.secondary)
             .frame(minWidth: 58, alignment: .trailing)
@@ -500,7 +563,7 @@ private struct ClosableRow: View {
             method: method,
             succeeded: succeeded,
             footprint: footprint,
-            detail: confirmed ? "From the menu bar popover, after confirming (protected)." : "From the menu bar popover."
+            detail: confirmed ? "From \(origin), after confirming (protected)." : "From \(origin)."
         ))
     }
 }

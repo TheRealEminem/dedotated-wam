@@ -10,13 +10,16 @@ public struct ProcessEntry: Sendable, Equatable {
     /// Physical footprint in bytes: the "Memory" column in Activity Monitor.
     public var footprint: UInt64
     public var name: String
+    /// CPU time used since the process started (user + system), in nanoseconds. 0 if unknown.
+    public var cpuTime: UInt64
 
-    public init(pid: pid_t, ppid: pid_t, responsiblePid: pid_t, footprint: UInt64, name: String) {
+    public init(pid: pid_t, ppid: pid_t, responsiblePid: pid_t, footprint: UInt64, name: String, cpuTime: UInt64 = 0) {
         self.pid = pid
         self.ppid = ppid
         self.responsiblePid = responsiblePid
         self.footprint = footprint
         self.name = name
+        self.cpuTime = cpuTime
     }
 }
 
@@ -82,6 +85,24 @@ public enum ProcessScanner {
         return unsafeBitCast(symbol, to: ResponsibleFunction.self)
     }()
 
+    /// `ri_user_time` and `ri_system_time` are in Mach absolute time units: nanoseconds on Intel,
+    /// 125/3 ns per unit on Apple silicon.
+    private static let timebase: (numer: UInt64, denom: UInt64) = {
+        var info = mach_timebase_info()
+        guard mach_timebase_info(&info) == KERN_SUCCESS, info.numer > 0, info.denom > 0 else { return (1, 1) }
+        return (UInt64(info.numer), UInt64(info.denom))
+    }()
+
+    static func nanoseconds(fromAbsolute units: UInt64) -> UInt64 {
+        nanoseconds(fromAbsolute: units, numer: timebase.numer, denom: timebase.denom)
+    }
+
+    /// Split so the multiplication cannot overflow for any realistic CPU time.
+    static func nanoseconds(fromAbsolute units: UInt64, numer: UInt64, denom: UInt64) -> UInt64 {
+        guard numer != denom, denom > 0 else { return units }
+        return (units / denom) &* numer &+ (units % denom) &* numer / denom
+    }
+
     /// Every process this user is allowed to inspect. Other users' processes are skipped.
     public static func scan() -> [ProcessEntry] {
         let estimate = proc_listallpids(nil, 0)
@@ -117,7 +138,8 @@ public enum ProcessScanner {
                 ppid: ppid,
                 responsiblePid: responsiblePidFunction?(pid) ?? 0,
                 footprint: usage.ri_phys_footprint,
-                name: name
+                name: name,
+                cpuTime: nanoseconds(fromAbsolute: usage.ri_user_time &+ usage.ri_system_time)
             ))
         }
         return entries

@@ -126,7 +126,10 @@
     .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 28px; justify-items: center; }
     .shots figure { margin: 0; max-width: 360px; }
     .shots img { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35); }
-    .shots figcaption { color: var(--soft); font-size: 14.5px; margin-top: 12px; text-align: center; }
+    .shots figcaption, .wide figcaption { color: var(--soft); font-size: 14.5px; margin-top: 12px; text-align: center; }
+    .wide { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 28px 22px; align-items: start; }
+    .wide figure { margin: 0; }
+    .wide img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3); }
 
     details { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 10px; }
     summary { cursor: pointer; font-weight: 600; }
@@ -214,7 +217,7 @@
 
     <section>
       <h2>What it does</h2>
-      <p class="sub">Two jobs: show you how full the Mac is without opening Activity Monitor, and act when you no longer can.</p>
+      <p class="sub">Two jobs: show you what the Mac is doing without opening Activity Monitor, and act when you no longer can.</p>
       <div class="grid">
         <div class="card"><h3>Meters in the menu bar</h3><p>CPU as a row of bars and memory as a capsule that fills, shaded by what the memory is doing. It turns orange, then red, as things get tight. Three layouts, from graphs with numbers down to a compact stack.</p></div>
         <div class="card"><h3>The whole picture in one click</h3><p>Click the meters for the memory breakdown, swap, every CPU core and the biggest apps, with their helpers counted in. A browser is charged for its tabs.</p></div>
@@ -222,6 +225,10 @@
         <div class="card"><h3>In the order you chose</h3><p>Apps sit in ordered groups, and each group says how its apps may be closed. Your installed apps are sorted into four suggested groups on first launch, ready to rearrange.</p></div>
         <div class="card"><h3>Down to a single process</h3><p>Switch the list from apps to processes to find the one thing inside an app that holds the memory. A group can name a background process, and only that process is ended.</p></div>
         <div class="card"><h3>Careful by default</h3><p>The app you are using is never closed. Small apps are skipped. Parts of macOS are protected, and quitting anything protected by hand takes a second, deliberate click.</p></div>
+        <div class="card"><h3>Who is using the CPU</h3><p>Click the CPU meter for a list of what is using it right now and a chart of who used it over the last hour. Quit the culprit from the same list.</p></div>
+        <div class="card"><h3>Storage at a glance</h3><p>Free space on every drive, how fast the disk is reading and writing, and how much of it macOS is using as swap because memory ran out.</p></div>
+        <div class="card"><h3>A cleaner that plays it safe</h3><p>Frees space by removing only what is rebuilt or downloaded again: build and package caches, browser caches, old logs. It shows the sizes first, moves things to the Trash, and never touches your own files.</p></div>
+        <div class="card"><h3>Heat, and when it slows you down</h3><p>The temperature of the CPU, case, battery and more, whether macOS is holding the Mac back to cool it, and a record of how hot it was each time that began.</p></div>
         <div class="card"><h3>Battery, in watts</h3><p>On a laptop the window shows how fast the battery is charging or draining, what your charger is rated for and what the Mac is using, so a weak charger is obvious. A battery meter for the menu bar is there too, off until you turn it on.</p></div>
         <div class="card"><h3>There when it counts</h3><p>It can open at login, and it does its work off to the side, so it keeps going when the rest of the Mac has slowed to a crawl. Each time it closes something, a notification says what and why.</p></div>
         <div class="card"><h3>Small and quiet</h3><p>It uses about 15 MB of memory while idle and never connects to the internet. Everything it closes is written to an activity log you can read afterwards.</p></div>
@@ -248,8 +255,19 @@
       <h2>See it</h2>
       <p class="sub">The window behind the meters, on a calm day and on a bad one. The apps and numbers are made up.</p>
       <div class="shots">
-        <figure><img src="assets/popover-calm.png" width="720" height="1506" loading="lazy" alt="The window with memory at 62 percent: a memory bar split into app, wired and compressed, a CPU graph, a battery bar with the charge rate in watts under it, and a list of the biggest apps with the group each is in" /><figcaption>Calm: just the readings.</figcaption></figure>
-        <figure><img src="assets/popover-critical.png" width="720" height="1506" loading="lazy" alt="The same window with memory at 98 percent and a red Pressure: Critical badge. The bottom of the window says which apps go first and which was just force quit" /><figcaption>Critical: it says what goes first, and what it just did.</figcaption></figure>
+        <figure><img src="assets/popover-calm.png" width="720" height="1650" loading="lazy" alt="The window with memory at 62 percent: a memory bar split into app, wired and compressed, a CPU graph, a battery bar with the charge rate in watts under it, one line each for storage and heat, and a list of the biggest apps with the group each is in" /><figcaption>Calm: just the readings.</figcaption></figure>
+        <figure><img src="assets/popover-critical.png" width="720" height="1650" loading="lazy" alt="The same window with memory at 98 percent and a red Pressure: Critical badge. The bottom of the window says which apps go first and which was just force quit" /><figcaption>Critical: it says what goes first, and what it just did.</figcaption></figure>
+      </div>
+    </section>
+
+    <section>
+      <h2>Behind the meters</h2>
+      <p class="sub">Click a card in that window and it opens the details: who used the CPU, what the disk is doing, and how hot things are. Made-up numbers again.</p>
+      <div class="wide">
+        <figure><img src="assets/details-cpu.png" width="1440" height="1320" loading="lazy" alt="The CPU tab: a chart of the five biggest users of the CPU over fifteen minutes, stacked, above a list of what is using it now with the number of processes in each app" /><figcaption>CPU: who used it, and who is using it now.</figcaption></figure>
+        <figure><img src="assets/details-heat.png" width="1440" height="1320" loading="lazy" alt="The Heat tab: Not throttling, five temperatures for CPU, graphics, case, battery and storage, a chart of them over fifteen minutes with a shaded stretch where the Mac was throttled, and a list of past throttling with the temperature each began at" /><figcaption>Heat: temperatures, and the moment throttling starts.</figcaption></figure>
+        <figure><img src="assets/details-storage.png" width="1440" height="1320" loading="lazy" alt="The Storage tab: two drives with bars of used and available space, a chart of reading and writing speed, and how much swap is in use" /><figcaption>Storage: space, speed and swap.</figcaption></figure>
+        <figure><img src="assets/details-cleaner.png" width="1440" height="668" loading="lazy" alt="The cleaner: a ticked list of caches with the size of each and one sentence on why it is safe to remove, a choice between moving to the Trash and deleting, and a Clean button" /><figcaption>The cleaner: sizes first, your choice, then the Trash.</figcaption></figure>
       </div>
     </section>
 
@@ -257,6 +275,9 @@
       <h2>Questions</h2>
       <details><summary>What do I need?</summary><p>A Mac on macOS 14 or later. The download holds both the Apple silicon and the Intel version. It is built and used every day on an Apple silicon Mac with the newest macOS; the Intel version and older macOS versions have had much less use, so reports from those are welcome on GitHub.</p></details>
       <details><summary>Will it close something I'm working in?</summary><p>Not the app in front: that one is never closed. Nothing is closed at all until you turn auto-close on, and <b>Warn only</b> lets you watch what it would do first. Apps asked to quit nicely can still stop to ask about unsaved work, the same as when you quit them yourself. A force quit loses unsaved work in that app, which is why it only happens to groups where you allowed it.</p></details>
+      <details><summary>What exactly does the cleaner remove?</summary><p>Only things that come back by themselves: build and package caches (Xcode, Swift packages, Homebrew, npm, pip, Yarn, Gradle, CocoaPods, Go, Cargo), browser caches, and logs more than 30 days old. It first shows what it found and how big each is, and removes nothing until you tick it and confirm. It moves things to the Trash unless you choose to delete at once. It never looks at your documents, downloads, photos, mail or app data, and it skips anything that belongs to an app that is open.</p></details>
+      <details><summary>Why can't it name every process using the CPU?</summary><p>macOS hides the processes that belong to the system from ordinary apps. Their share is counted together as “System and other users”. While the details window is open, the app also asks a tool built into macOS that is allowed to see them, so they appear by name.</p></details>
+      <details><summary>How accurate are the temperatures?</summary><p>They are the Mac's own sensors, read as they are. Which sensors a Mac has differs from model to model, so anything the app cannot be sure of is left out rather than guessed. The CPU figure is its hottest spot, which runs well above the average, and both are shown. Celsius unless you switch to Fahrenheit.</p></details>
       <details><summary>Does anything leave my Mac?</summary><p>No. The app never connects to the internet. Your settings and the activity log are kept in <code>~/Library/Application Support/DedotatedWam</code>.</p></details>
       <details><summary>How do updates work?</summary><p>By hand for now: download the newer version here and replace the app. Your settings stay. <a href="https://github.com/TheRealEminem/dedotated-wam/releases">All releases are on GitHub.</a></p></details>
       <details><summary>The meters don't show up</summary><p>If the menu bar is full, macOS hides the newest items, and a menu bar manager may file new ones in its hidden section. Make room, or drag the meters out while holding Command. Until then, opening the app again from Applications brings up its Settings window.</p></details>

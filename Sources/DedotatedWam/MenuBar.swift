@@ -248,13 +248,18 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let store: SettingsStore
     private let log: ActivityLog
     private let openSettings: () -> Void
+    private let openDetails: (DetailSection) -> Void
     private var debugReports = ProcessInfo.processInfo.environment["WAM_DEBUG"] == nil ? 0 : 3
 
-    init(monitor: Monitor, store: SettingsStore, log: ActivityLog, openSettings: @escaping () -> Void) {
+    init(
+        monitor: Monitor, store: SettingsStore, log: ActivityLog,
+        openSettings: @escaping () -> Void, openDetails: @escaping (DetailSection) -> Void
+    ) {
         self.monitor = monitor
         self.store = store
         self.log = log
         self.openSettings = openSettings
+        self.openDetails = openDetails
         super.init()
 
         popover.behavior = .transient
@@ -301,6 +306,10 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             openSettings: { [weak self] in
                 self?.popover.performClose(nil)
                 self?.openSettings()
+            },
+            openDetails: { [weak self] section in
+                self?.popover.performClose(nil)
+                self?.openDetails(section)
             }
         )
         popover.contentViewController = NSHostingController(rootView: view)

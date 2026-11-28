@@ -8,18 +8,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var monitor: Monitor!
     private var statusItem: StatusItemController!
     private var settingsWindow: NSWindow?
+    private var detailsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store = SettingsStore()
         log = ActivityLog()
-        monitor = Monitor(store: store, log: log)
-        statusItem = StatusItemController(monitor: monitor, store: store, log: log) { [weak self] in
-            self?.showSettings()
-        }
+        monitor = Monitor(store: store, log: log, throttleStore: ThrottleStore(persist: true))
+        statusItem = StatusItemController(
+            monitor: monitor, store: store, log: log,
+            openSettings: { [weak self] in self?.showSettings() },
+            openDetails: { [weak self] section in self?.showDetails(section) }
+        )
         monitor.onTick = { [weak self] snapshot in
             self?.statusItem.update(with: snapshot)
         }
         monitor.start()
+
+        // Developer aid: `--open-details cpu|storage|heat` opens the details window at launch.
+        let arguments = CommandLine.arguments
+        if let flag = arguments.firstIndex(of: "--open-details"), arguments.count > flag + 1,
+           let section = DetailSection(name: arguments[flag + 1]) {
+            showDetails(section)
+        }
     }
 
     /// Opening the app again while it is running (Finder, Spotlight, `open`) shows Settings.
@@ -43,17 +53,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.contentViewController = NSHostingController(rootView: SettingsView(monitor: monitor, store: store, log: log))
             window.center()
             settingsWindow = window
+            monitor.setDetailed(true)
         }
-        monitor.setDetailed(true)
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
+    /// The window behind the popover's cards: who is using the CPU, storage, and heat.
+    func showDetails(_ section: DetailSection) {
+        let content = NSHostingController(rootView: DetailsView(monitor: monitor, store: store, log: log, section: section))
+        if let detailsWindow {
+            // Already open: jump to the section that was asked for.
+            detailsWindow.contentViewController = content
+        } else {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: DetailsView.size.width, height: DetailsView.size.height),
+                styleMask: [.titled, .closable, .miniaturizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "Dedotated Wam"
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.contentViewController = content
+            window.center()
+            detailsWindow = window
+            monitor.setDetailed(true)
+            monitor.setWatchingDetails(true)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        detailsWindow?.makeKeyAndOrderFront(nil)
+    }
+
     func windowWillClose(_ notification: Notification) {
-        monitor.setDetailed(false)
         // Drop the SwiftUI tree so the idle app stays small.
-        settingsWindow?.contentViewController = nil
-        settingsWindow = nil
+        if (notification.object as? NSWindow) === detailsWindow {
+            monitor.setDetailed(false)
+            monitor.setWatchingDetails(false)
+            detailsWindow?.contentViewController = nil
+            detailsWindow = nil
+        } else {
+            monitor.setDetailed(false)
+            settingsWindow?.contentViewController = nil
+            settingsWindow = nil
+        }
     }
 }
 
@@ -88,6 +131,9 @@ if arguments.contains("--print-snapshot") {
     }
     let queue = TriagePlanner.queue(settings: store.settings, apps: apps, processes: processes, selfBundleID: AppPaths.bundleID)
     print("would close, in order: " + queue.prefix(8).map(\.app.name).joined(separator: ", "))
+    Readout.printCPUUsers()
+    Readout.printHeat(Heat(store.settings))
+    Readout.printStorage()
     exit(0)
 }
 

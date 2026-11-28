@@ -13,8 +13,8 @@ macOS menu bar app: CPU and memory meters, plus automatic closing of apps under 
 
 ## Layout
 
-- `Sources/WamCore`: no UI. Samplers, `WamSettings`, `AppCatalog`, `ProcessCatalog`, `TriagePlanner` and `TriageEngine`. Anything that decides what gets closed belongs here and gets a test.
-- `Sources/DedotatedWam`: AppKit status item and popover, SwiftUI views, `Monitor` (sampling loop and the only place apps are closed automatically).
+- `Sources/WamCore`: no UI. Samplers, `WamSettings`, `AppCatalog`, `ProcessCatalog`, `TriagePlanner` and `TriageEngine`. Anything that decides what gets closed belongs here and gets a test. Also the task manager groundwork: `ProcessCPU.swift` (per-process CPU and its history), `Disk.swift` (volumes, disk speed, swap), `Cleaner.swift`, `Thermal.swift` and `SMC.swift` (temperatures, throttling and the record of when it starts).
+- `Sources/DedotatedWam`: AppKit status item and popover, SwiftUI views, `Monitor` (sampling loop and the only place apps are closed automatically). `DetailsView.swift` is the window behind the popover (CPU, Storage, Heat), `Charts.swift` draws its charts by hand, `CleanerView.swift` is the cleaner's screen and model.
 
 ## Rules that matter
 
@@ -26,12 +26,18 @@ macOS menu bar app: CPU and memory meters, plus automatic closing of apps under 
 - The catalog (`AppCatalog.swift`) is generic. Nothing about a particular person or machine goes in the repo; personal choices live in `~/Library/Application Support/DedotatedWam/settings.json`.
 - When unsure which tier an app belongs in, pick the more protective one.
 - A rule can name a background process instead of an app. It is an `AppRule` whose `bundleID` starts with `process:`; use `AppRule.process(named:)` and `processName`, never build the string by hand.
+- The cleaner deletes files, so: never call `Cleaner.clean` on a real home folder while developing or testing. Tests and previews use a temporary folder with a pretend home inside it; the read-only `scan` may be run for real. The catalog holds only things that are rebuilt or downloaded again, `CleanerItem` has no public initializer on purpose (only a scan can make one), and `clean` re-checks every item at the moment of removal. Any new category needs a one-sentence reason it is safe and a test.
+- `PSCPUSource` starts `/bin/ps` to name root's processes. It runs only while the details window is open (`Monitor.watchingDetails`), never in the always-on loop.
+- Private interfaces (the HID temperature sensors, the SMC, the responsible-pid call) are looked up at run time and a failure means "no reading", never a crash. The SMC is only ever read. A temperature the code cannot be sure of is left out, never estimated.
+- Temperatures default to Celsius (`WamSettings.temperatureUnit`), whatever the Mac's region; a test pins this.
+- The heavier readings in `Snapshot` (timelines, the sensor list, swap files) are filled only while the details window is open. Keep it that way: the idle app is about 16 MB and 1% of a core.
 - Quit buttons in the popover must soft-lock anything protected (`WamSettings.isProtected`, `RunningProcess.isProtected`): a second, explicit click, never one.
 
 ## Checking UI changes
 
-- `--render-previews <folder>` draws every menu bar style, the popover and each settings tab into PNGs with made-up data.
-- `--print-snapshot` prints live readings and the current closing order.
+- `--render-previews <folder>` draws every menu bar style, the popover, each tab of the details window, the cleaner and each settings tab into PNGs with made-up data.
+- `--print-snapshot` prints live readings and the current closing order, then CPU users, heat, storage and what the cleaner would offer (it only looks).
+- `--open-details cpu|storage|heat` opens the details window at launch, for a look at the real window with live data.
 - `--drill <bundle id | process:name> ...` runs the real monitor as if memory were critical, with in-memory settings that list only those targets. Use it through `Scripts/drill.sh`.
 - `WAM_DEBUG=1` prints where the status item landed, which tells "hidden by a menu bar manager" from "not drawn".
 

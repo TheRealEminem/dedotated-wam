@@ -92,6 +92,13 @@ public enum CPUGraphStyle: String, Codable, CaseIterable, Sendable {
     }
 }
 
+public enum TemperatureUnit: String, Codable, CaseIterable, Sendable {
+    case celsius
+    case fahrenheit
+
+    public var label: String { self == .celsius ? "°C" : "°F" }
+}
+
 // MARK: - Groups
 
 public struct AppRule: Codable, Identifiable, Hashable, Sendable {
@@ -161,6 +168,8 @@ public struct WamSettings: Codable, Equatable, Sendable {
     /// Adds a battery meter, so the system's own battery icon can be switched off.
     /// Off unless chosen: most Macs already show the system's battery icon.
     public var showBattery: Bool = false
+    /// Celsius unless chosen, whatever the Mac's region is set to.
+    public var temperatureUnit: TemperatureUnit = .celsius
 
     // Auto-close
     public var mode: AutoCloseMode = .off
@@ -204,6 +213,7 @@ public struct WamSettings: Codable, Equatable, Sendable {
         cpuGraphStyle = value(.cpuGraphStyle, defaults.cpuGraphStyle)
         colorByPressure = value(.colorByPressure, defaults.colorByPressure)
         showBattery = value(.showBattery, defaults.showBattery)
+        temperatureUnit = value(.temperatureUnit, defaults.temperatureUnit)
         mode = value(.mode, defaults.mode)
         softOnPressureWarning = value(.softOnPressureWarning, defaults.softOnPressureWarning)
         softOnUsedPercent = value(.softOnUsedPercent, defaults.softOnUsedPercent)

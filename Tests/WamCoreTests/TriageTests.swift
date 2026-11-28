@@ -545,6 +545,10 @@ private let running = [
         #expect(WamSettings().mode == .off)
     }
 
+    @Test func temperaturesStartInCelsius() {
+        #expect(WamSettings().temperatureUnit == .celsius)
+    }
+
     /// Most Macs already show the system's battery icon, so ours is something you turn on.
     @Test func batteryMeterStartsOff() {
         #expect(!WamSettings().showBattery)

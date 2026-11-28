@@ -63,6 +63,10 @@ private struct GeneralTab: View {
                     Text("macOS already shows a battery icon. Turn this on if you would rather hide that one and keep everything together.")
                 }
                 .disabled(BatterySampler.sample() == nil)
+                Picker("Temperatures in", selection: $store.settings.temperatureUnit) {
+                    Text("Celsius (°C)").tag(TemperatureUnit.celsius)
+                    Text("Fahrenheit (°F)").tag(TemperatureUnit.fahrenheit)
+                }
                 Picker("Update every", selection: $store.settings.refreshSeconds) {
                     Text("1 second").tag(1.0)
                     Text("2 seconds").tag(2.0)

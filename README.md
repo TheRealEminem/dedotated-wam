@@ -10,6 +10,11 @@ A macOS menu bar app that shows CPU and memory use as small live meters and, whe
 
 - **Menu bar meters.** CPU as a row of bars (recent history, or one bar per core) and memory as a capsule that fills up, shaded by app, wired and compressed memory. The memory meter turns orange, then red, as memory gets tight. On a laptop you can turn on a battery meter beside them (with a bolt while plugged in, orange or red when running low) and switch the system's own battery icon off. It is off to begin with. Three layouts: graphs with numbers, graphs only, compact stacked bars.
 - **Popover.** Click the meters for the memory breakdown, swap, per-core CPU, the battery with its charge or drain rate in watts (plus the charger's rating and what the Mac is using, where the Mac reports them), and the biggest apps with their helper processes counted in (a browser is charged for its tabs). Hover an app to quit or force quit it. Protected apps (your "never close" groups and system pieces such as Finder) show a lock and ask you to confirm first.
+- **Details window.** The CPU and Battery cards and the Storage and Heat lines in the popover open a window with room for history:
+  - **CPU.** What is using the CPU right now, each app with its helpers added in, and a chart of who used it over the last 5 minutes to an hour. Quit or force quit from the list, with the same lock on protected things. Processes that belong to the system (WindowServer and the like) are hidden from ordinary apps, so they are counted together as "System and other users" and shown by name only while this window is open.
+  - **Storage.** Free space on each drive, live read and write speed with a chart, how much swap is in use, and a small cleaner (below).
+  - **Heat.** The temperature of the CPU, graphics, case, battery and storage where the Mac reports them, whether macOS is holding the Mac back for heat, a chart with the throttled stretches shaded, and a record of how hot the CPU was each time throttling began. Celsius unless you switch to Fahrenheit, in Settings or on the tab itself.
+- **Cleaner.** Frees disk space by removing only things that are rebuilt or downloaded again on demand: build and package caches (Xcode, Swift packages, Homebrew, npm, pip, Yarn, Gradle, CocoaPods, Go, Cargo), browser caches, and logs over 30 days old. It looks first and shows the sizes, you tick what goes, and nothing is removed until you confirm. It moves things to the Trash unless you choose to delete at once, never touches documents, downloads, photos, mail or app data, and leaves alone anything that belongs to an app that is open.
 - **Auto-close.** Off by default. In *Warn only* it tells you what it would close. In *Auto-close* it works through your groups until memory recovers:
   - **Stage 1** (memory tight): asks apps to quit nicely, one at a time, with a pause between each.
   - **Stage 2** (memory critical): apps in a "force if stuck" group that ignored the polite request are force quit.
@@ -30,7 +35,7 @@ Auto-close is off until you turn it on in **Settings, Auto-close**. Try *Warn on
 
 To update, replace the app with the newer one. To remove it, delete the app and, if you want your settings gone too, `~/Library/Application Support/DedotatedWam`.
 
-It is built and used daily on an Apple silicon Mac with macOS 27. The Intel half of the app and older macOS versions are built but have had much less use, so reports from those are welcome.
+It is built and used daily on an Apple silicon Mac with macOS 27. The Intel half of the app and older macOS versions are built but have had much less use, so reports from those are welcome. That goes double for temperatures: which sensors a Mac has, and what they are called, differs from model to model, so a figure the app cannot be sure of is left out rather than guessed.
 
 If the meters do not appear, a menu bar manager may have filed the new item in its hidden section. Expand it and drag the item out while holding Command. Until then, opening the app again (Finder, Spotlight) brings up its Settings window.
 
@@ -78,13 +83,19 @@ Scripts/build-app.sh --dmg
 "build/Dedotated Wam.app/Contents/MacOS/DedotatedWam" --print-snapshot
 ```
 
-prints one reading of memory and the battery, the biggest apps and the current closing order.
+prints one reading of memory and the battery, the biggest apps and the current closing order, then who is using the CPU, temperatures and throttling, disk space and speed, swap, and what the cleaner would offer (sizes only; it removes nothing).
+
+```bash
+"build/Dedotated Wam.app/Contents/MacOS/DedotatedWam" --open-details heat
+```
+
+starts the app with the details window already open on `cpu`, `storage` or `heat` (quit the running copy first).
 
 ```bash
 "build/Dedotated Wam.app/Contents/MacOS/DedotatedWam" --render-previews /tmp/wam-previews
 ```
 
-draws the meters, popover and settings with made-up numbers into PNG files, for checking layout without touching real settings.
+draws the meters, popover, details window and settings with made-up numbers into PNG files, for checking layout without touching real settings. The cleaner in those pictures looks in a pretend home folder made for the purpose.
 
 ```bash
 Scripts/drill.sh
