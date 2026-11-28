@@ -96,7 +96,10 @@ final class Monitor: ObservableObject {
 
         // The battery moves slowly; reading it every few seconds is plenty.
         if now.timeIntervalSince(lastBatteryRead) >= 6 {
-            battery = BatterySampler.sample()
+            var reading = BatterySampler.sample()
+            let smoothed = reading?.power?.smoothed(after: battery?.power)
+            reading?.power = smoothed
+            battery = reading
             lastBatteryRead = now
         }
 

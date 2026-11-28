@@ -73,6 +73,10 @@ if arguments.contains("--print-snapshot") {
     print("memory: \(ByteFormat.string(memory.used)) of \(ByteFormat.string(memory.total)) (\(memory.usedPercent)%)"
         + " | app \(ByteFormat.string(memory.app)), wired \(ByteFormat.string(memory.wired)), compressed \(ByteFormat.string(memory.compressed)), cached \(ByteFormat.string(memory.cached))"
         + " | swap \(ByteFormat.string(memory.swapUsed)) | pressure \(memory.pressure.label)")
+    if let battery = BatterySampler.sample() {
+        print("battery: " + (["\(battery.percent)%", battery.stateLabel.lowercased(), battery.remainingLabel, battery.powerLabel] as [String?])
+            .compactMap { $0 }.joined(separator: " | "))
+    }
     let (apps, processes) = Monitor(store: store, log: ActivityLog(persist: false)).scan(settings: store.settings)
     for app in apps.prefix(15) {
         let group = app.bundleID.flatMap { store.settings.groupIndex(forBundleID: $0) }.map { store.settings.groups[$0].name } ?? "-"

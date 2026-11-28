@@ -64,9 +64,9 @@ enum PreviewRenderer {
             pressure: [.normal, .warning, .critical][severity]
         )
         snapshot.battery = [
-            BatterySample(percent: 90, isCharging: false, onAC: true),
-            BatterySample(percent: 18, isCharging: false, onAC: false, minutesRemaining: 41),
-            BatterySample(percent: 7, isCharging: false, onAC: false, minutesRemaining: 12),
+            BatterySample(percent: 90, isCharging: true, onAC: true, minutesRemaining: 24, power: BatteryPower(batteryWatts: 14.2, adapterWatts: 70, inputWatts: 36, systemWatts: 21.4)),
+            BatterySample(percent: 18, isCharging: false, onAC: false, minutesRemaining: 41, power: BatteryPower(batteryWatts: -13.6)),
+            BatterySample(percent: 7, isCharging: false, onAC: false, minutesRemaining: 12, power: BatteryPower(batteryWatts: -18.4)),
         ][severity]
         let cores: [Double] = [0.82, 0.64, 0.71, 0.33, 0.18, 0.09, 0.27, 0.12, 0.05, 0.02]
         snapshot.cpu = CPUSample(total: 0.34, user: 0.23, system: 0.11, perCore: cores)
@@ -126,6 +126,7 @@ enum PreviewRenderer {
                 for graph in CPUGraphStyle.allCases where !(style == .compact && graph == .cores) {
                     for severity in 0...2 {
                         var variant = settings
+                        variant.showBattery = true // Off by default; the previews still show how it looks.
                         variant.menuBarStyle = style
                         variant.cpuGraphStyle = graph
                         let image = MenuBarRenderer.image(snapshot: sample(severity: severity, settings: settings), settings: variant, dark: dark)

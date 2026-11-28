@@ -449,6 +449,60 @@ private let running = [
         #expect(BatterySample(percent: 100, isCharging: false, onAC: true).stateLabel == "Plugged in")
     }
 
+    @Test func wattsComeFromVoltsTimesAmps() {
+        let charging = BatteryPower(registry: [
+            "Voltage": 11_784, "Amperage": 720,
+            "AdapterDetails": ["Watts": 27],
+            "PowerTelemetryData": ["SystemPowerIn": 25_569, "SystemLoad": 17_440],
+        ])
+        #expect(abs((charging.batteryWatts ?? 0) - 8.48448) < 0.0001)
+        #expect(charging.adapterWatts == 27)
+        #expect(charging.inputWatts == 25.569)
+        #expect(charging.systemWatts == 17.44)
+    }
+
+    @Test func drainingCurrentReportedAsAHugeUnsignedNumberIsNegative() {
+        let wrapped = NSNumber(value: UInt64.max - 1_499) // -1500 mA, the way some Macs report it
+        let power = BatteryPower(registry: ["Voltage": 12_000, "Amperage": wrapped])
+        #expect(power.batteryWatts == -18)
+    }
+
+    @Test func missingOrAbsurdReadingsAreLeftOut() {
+        #expect(BatteryPower(registry: [:]).isEmpty)
+        #expect(BatteryPower(registry: ["Voltage": 12_000]).batteryWatts == nil)
+        #expect(BatteryPower(registry: ["Voltage": 12_000, "Amperage": 900_000]).batteryWatts == nil)
+        // Unplugged: nothing arrives from a charger, and none is described.
+        let unplugged = BatteryPower(registry: ["Voltage": 12_000, "Amperage": -1_000, "PowerTelemetryData": ["SystemPowerIn": 0, "SystemLoad": 12_100]])
+        #expect(unplugged.inputWatts == nil)
+        #expect(unplugged.adapterWatts == nil)
+    }
+
+    @Test func powerLabelSaysWhichWayThePowerIsGoing() {
+        func sample(_ watts: Double?, onAC: Bool, adapter: Int? = nil, system: Double? = nil) -> BatterySample {
+            BatterySample(percent: 50, isCharging: (watts ?? 0) > 0, onAC: onAC,
+                          power: BatteryPower(batteryWatts: watts, adapterWatts: adapter, systemWatts: system))
+        }
+        #expect(sample(8.48, onAC: true, adapter: 27, system: 17.44).powerLabel == "Charging at 8.5 W · 27 W charger · Mac using 17 W")
+        #expect(sample(-12.3, onAC: false, system: 12.3).powerLabel == "Draining at 12 W")
+        // A charger too weak for the load: plugged in, and still losing charge.
+        #expect(sample(-5, onAC: true, adapter: 20, system: 25).powerLabel == "Draining at 5.0 W · 20 W charger · Mac using 25 W")
+        // Full and idle: no rate worth stating.
+        #expect(sample(0.1, onAC: true, adapter: 96).powerLabel == "96 W charger")
+        #expect(sample(0, onAC: false).powerLabel == nil)
+        #expect(BatterySample(percent: 50, isCharging: false, onAC: false).powerLabel == nil)
+    }
+
+    @Test func readingsAreEvenedOutUnlessTheDirectionChanged() {
+        let before = BatteryPower(batteryWatts: 10, inputWatts: 30, systemWatts: 20)
+        #expect(BatteryPower(batteryWatts: 8, inputWatts: 28, systemWatts: 22).smoothed(after: before)
+            == BatteryPower(batteryWatts: 9, inputWatts: 29, systemWatts: 21))
+        // Unplugged between readings: the new figure stands.
+        #expect(BatteryPower(batteryWatts: -12).smoothed(after: before).batteryWatts == -12)
+        #expect(BatteryPower(batteryWatts: 8).smoothed(after: nil).batteryWatts == 8)
+        #expect(BatteryPower.format(9.96) == "10 W")
+        #expect(BatteryPower.format(-0.84) == "0.8 W")
+    }
+
     @Test func readingIsSaneWhenThereIsABattery() {
         guard let battery = BatterySampler.sample() else { return }
         #expect((0...100).contains(battery.percent))
@@ -489,6 +543,11 @@ private let running = [
 
     @Test func autoCloseStartsOff() {
         #expect(WamSettings().mode == .off)
+    }
+
+    /// Most Macs already show the system's battery icon, so ours is something you turn on.
+    @Test func batteryMeterStartsOff() {
+        #expect(!WamSettings().showBattery)
     }
 }
 

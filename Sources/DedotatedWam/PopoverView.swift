@@ -243,6 +243,14 @@ private struct BatteryCard: View {
             }
             .frame(height: 6)
             .accessibilityHidden(true)
+            if let power = battery.powerLabel {
+                Text(power)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
     }
 }

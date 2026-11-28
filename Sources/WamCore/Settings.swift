@@ -159,7 +159,8 @@ public struct WamSettings: Codable, Equatable, Sendable {
     public var cpuGraphStyle: CPUGraphStyle = .history
     public var colorByPressure: Bool = true
     /// Adds a battery meter, so the system's own battery icon can be switched off.
-    public var showBattery: Bool = true
+    /// Off unless chosen: most Macs already show the system's battery icon.
+    public var showBattery: Bool = false
 
     // Auto-close
     public var mode: AutoCloseMode = .off
