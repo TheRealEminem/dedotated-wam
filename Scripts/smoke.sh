@@ -21,7 +21,17 @@ grep -q '^would close, in order: ' <<<"$snapshot" || { echo "--print-snapshot pr
 # Every menu bar style, the popover and each settings tab.
 previews="$(mktemp -d)"
 trap 'rm -rf "$previews"' EXIT
-"$bin" --render-previews "$previews"
+"$bin" --render-previews "$previews" &
+pid=$!
+for _ in $(seq 1 90); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+if kill -0 "$pid" 2>/dev/null; then
+  # A hang would otherwise run until the job's time limit and say nothing. Show where it is stuck.
+  echo "--render-previews was still running after 90 seconds. Its main thread:" >&2
+  sample "$pid" 2 2>/dev/null | sed -n '/^Call graph:/,/^$/p' | head -70 >&2 || true
+  kill -9 "$pid" 2>/dev/null || true
+  exit 1
+fi
+wait "$pid"
 count="$(find "$previews" -name '*.png' -size +0 | wc -l | tr -d ' ')"
 [ "$count" -gt 0 ] || { echo "--render-previews drew nothing" >&2; exit 1; }
 echo "Drew $count previews. Smoke test passed."
