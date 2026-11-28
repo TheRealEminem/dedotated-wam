@@ -26,8 +26,9 @@ pid=$!
 for _ in $(seq 1 90); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
 if kill -0 "$pid" 2>/dev/null; then
   # A hang would otherwise run until the job's time limit and say nothing. Show where it is stuck.
-  echo "--render-previews was still running after 90 seconds. Its main thread:" >&2
-  sample "$pid" 2 2>/dev/null | sed -n '/^Call graph:/,/^$/p' | head -70 >&2 || true
+  echo "--render-previews was still running after 90 seconds. Drawn so far: $(ls "$previews" | tr '\n' ' ')" >&2
+  echo "The deepest frames of its main thread:" >&2
+  sample "$pid" 2 2>/dev/null | sed -n '/com.apple.main-thread/,/ Thread_/p' | sed -E 's/^[ +!:|]+//' | cut -c1-170 | tail -45 >&2 || true
   kill -9 "$pid" 2>/dev/null || true
   exit 1
 fi
