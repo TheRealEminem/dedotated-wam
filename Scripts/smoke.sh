@@ -3,9 +3,18 @@
 # it closes nothing and writes no settings, so it is safe on a CI runner (unlike Scripts/drill.sh).
 #   Scripts/smoke.sh                      checks "build/Dedotated Wam.app"
 #   Scripts/smoke.sh <path to the .app>   checks that copy, for example one on a mounted disk image
+#   --no-previews                         skips drawing the UI, for a machine whose icon service is stuck
 set -euo pipefail
 
-app="${1:-$(dirname "$0")/../build/Dedotated Wam.app}"
+app=""
+draw=yes
+for arg in "$@"; do
+  case "$arg" in
+    --no-previews) draw=no ;;
+    *) app="$arg" ;;
+  esac
+done
+app="${app:-$(dirname "$0")/../build/Dedotated Wam.app}"
 bin="$app/Contents/MacOS/DedotatedWam"
 [ -x "$bin" ] || { echo "No app binary at $bin" >&2; exit 1; }
 
@@ -17,6 +26,11 @@ snapshot="$("$bin" --print-snapshot)"
 echo "$snapshot"
 grep -q '^memory: ' <<<"$snapshot" || { echo "--print-snapshot printed no memory reading" >&2; exit 1; }
 grep -q '^would close, in order: ' <<<"$snapshot" || { echo "--print-snapshot printed no closing order" >&2; exit 1; }
+
+if [ "$draw" = no ]; then
+  echo "Skipped drawing the previews. Smoke test passed."
+  exit 0
+fi
 
 # Every menu bar style, the popover and each settings tab.
 previews="$(mktemp -d)"

@@ -53,7 +53,8 @@ GitHub Actions, in `.github/workflows`. The repo is public, so runner minutes ar
   - **Publish the GitHub release**: tags only. Attaches `DedotatedWam.dmg`, `DedotatedWam-<version>.dmg` and its `.sha256`. It refuses to touch a release that already exists.
 - Without a tag, a Release run is a test build: every check runs, nothing is published, and the disk image is the `disk-image` artifact on the run for 5 days.
 - To release: bump both versions in `Resources/Info.plist`, run `Scripts/drill.sh` on a Mac, merge, then push the tag `v<version>`. The release gets generated notes; edit them on GitHub afterwards.
-- `Scripts/smoke.sh [app]` is the launch check: signature, `--print-snapshot` and `--render-previews`. It closes nothing, so it is safe anywhere.
+- `Scripts/smoke.sh [app]` is the launch check: signature, `--print-snapshot` and `--render-previews`. It closes nothing, so it is safe anywhere. If drawing takes over 90 seconds it stops and prints where the app is stuck.
+- `macos-26-intel` runs the launch check with `--no-previews`: on that image the system icon service never answers, and the popover's app icons (`NSWorkspace.icon(forFile:)`, called while drawing) wait on it forever. Intel on macOS 15 draws everything.
 - `Scripts/drill.sh` never runs in CI: it opens and closes real apps, so it needs a Mac with a logged-in user.
 - The runners build with Xcode 26 (Swift 6.3, macOS 26 SDK), which is older than a Mac on macOS 27 with Swift 6.4. The code must compile with both. The older compiler gives up sooner on long arithmetic inside a closure ("unable to type-check this expression in reasonable time"): give the closure explicit types and split the expression.
 - Runners have full Xcode, not just the Command Line Tools. `Scripts/test.sh` works with both; keep it that way instead of special-casing the workflows.

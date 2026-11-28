@@ -97,7 +97,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel, macos-26, macos-26-intel, xcode-27]
+        include:
+          - runner: macos-15
+          - runner: macos-15-intel
+          - runner: macos-26
+          # On this image the system icon service never answers, and drawing the popover asks it
+          # for app icons and waits forever. The rest of the launch check still runs here.
+          # Try it without the flag when the image changes.
+          - runner: macos-26-intel
+            flags: --no-previews
+          - runner: xcode-27
     steps:
       - uses: actions/checkout@v7
         with:
@@ -109,6 +118,7 @@ jobs:
       - name: Mount the disk image and launch the app from it
         env:
           VERSION: ${{ needs.build.outputs.version }}
+          FLAGS: ${{ matrix.flags }}
         run: |
           (cd dist && shasum -a 256 -c "DedotatedWam-$VERSION.dmg.sha256")
           volume="$RUNNER_TEMP/volume"
@@ -118,7 +128,7 @@ jobs:
           for arch in arm64 x86_64; do
             lipo "$volume/Dedotated Wam.app/Contents/MacOS/DedotatedWam" -verify_arch "$arch"
           done
-          Scripts/smoke.sh "$volume/Dedotated Wam.app"
+          Scripts/smoke.sh "$volume/Dedotated Wam.app" $FLAGS
 
   publish:
     name: Publish the GitHub release
