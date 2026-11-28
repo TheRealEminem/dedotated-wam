@@ -33,12 +33,16 @@ enum MenuBarRenderer {
         let ink = Ink(base: base, memory: warning(memorySeverity), battery: warning(batterySeverity))
 
         let cpuValues: [Double]
-        switch settings.cpuGraphStyle {
-        case .history:
-            let recent = Array(snapshot.cpuHistory.suffix(10))
-            cpuValues = Array(repeating: 0, count: max(0, 10 - recent.count)) + recent
-        case .cores:
-            cpuValues = snapshot.cpu.perCore.isEmpty ? [0] : snapshot.cpu.perCore
+        if settings.showCPU && settings.menuBarStyle != .compact {
+            switch settings.cpuGraphStyle {
+            case .history:
+                let recent = Array(snapshot.cpuHistory.suffix(10))
+                cpuValues = Array(repeating: 0, count: max(0, 10 - recent.count)) + recent
+            case .cores:
+                cpuValues = snapshot.cpu.perCore.isEmpty ? [0] : snapshot.cpu.perCore
+            }
+        } else {
+            cpuValues = []
         }
 
         let image: NSImage
@@ -48,7 +52,7 @@ enum MenuBarRenderer {
         case .graphs:
             image = drawWide(snapshot: snapshot, battery: battery, cpuValues: cpuValues, numbers: false, ink: ink)
         case .compact:
-            image = drawCompact(snapshot: snapshot, battery: battery, ink: ink)
+            image = drawCompact(snapshot: snapshot, battery: battery, showCPU: settings.showCPU, ink: ink)
         }
         image.isTemplate = template
         return image
@@ -58,13 +62,16 @@ enum MenuBarRenderer {
 
     private static func drawWide(snapshot: Snapshot, battery: BatterySample?, cpuValues: [Double], numbers: Bool, ink: Ink) -> NSImage {
         let barWidth: CGFloat = 2, barGap: CGFloat = 1
-        let graphWidth = CGFloat(cpuValues.count) * (barWidth + barGap) - barGap
         let textWidth: CGFloat = numbers ? 25 : 0
         let textGap: CGFloat = numbers ? 3 : 0
         let capsuleWidth: CGFloat = 30
         let batteryWidth: CGFloat = 25
         let blockGap: CGFloat = numbers ? 7 : 6
-        var width = graphWidth + textGap + textWidth + blockGap + capsuleWidth + textGap + textWidth
+        var width = capsuleWidth + textGap + textWidth
+        if !cpuValues.isEmpty {
+            let graphWidth = CGFloat(cpuValues.count) * (barWidth + barGap) - barGap
+            width += graphWidth + textGap + textWidth + blockGap
+        }
         if battery != nil { width += blockGap + batteryWidth + textGap + textWidth }
 
         return NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { _ in
@@ -72,23 +79,25 @@ enum MenuBarRenderer {
             var x: CGFloat = 0
 
             // CPU: a row of thin bars over faint tracks.
-            let graphBottom: CGFloat = 2, graphHeight: CGFloat = 14
-            for value in cpuValues {
-                let track = NSRect(x: x, y: graphBottom, width: barWidth, height: graphHeight)
-                base.withAlphaComponent(0.18).setFill()
-                NSBezierPath(roundedRect: track, xRadius: 1, yRadius: 1).fill()
-                let filled = max(1.5, graphHeight * CGFloat(min(1, max(0, value))))
-                base.setFill()
-                NSBezierPath(roundedRect: NSRect(x: x, y: graphBottom, width: barWidth, height: filled), xRadius: 1, yRadius: 1).fill()
-                x += barWidth + barGap
+            if !cpuValues.isEmpty {
+                let graphBottom: CGFloat = 2, graphHeight: CGFloat = 14
+                for value in cpuValues {
+                    let track = NSRect(x: x, y: graphBottom, width: barWidth, height: graphHeight)
+                    base.withAlphaComponent(0.18).setFill()
+                    NSBezierPath(roundedRect: track, xRadius: 1, yRadius: 1).fill()
+                    let filled = max(1.5, graphHeight * CGFloat(min(1, max(0, value))))
+                    base.setFill()
+                    NSBezierPath(roundedRect: NSRect(x: x, y: graphBottom, width: barWidth, height: filled), xRadius: 1, yRadius: 1).fill()
+                    x += barWidth + barGap
+                }
+                x -= barGap
+                if numbers {
+                    x += textGap
+                    drawLabel("CPU", value: percent(snapshot.cpu.total), x: x, color: base, valueColor: base)
+                    x += textWidth
+                }
+                x += blockGap
             }
-            x -= barGap
-            if numbers {
-                x += textGap
-                drawLabel("CPU", value: percent(snapshot.cpu.total), x: x, color: base, valueColor: base)
-                x += textWidth
-            }
-            x += blockGap
 
             // RAM: a capsule that fills up, shaded by what kind of memory it is.
             drawCapsule(memory: snapshot.memory, rect: NSRect(x: x, y: 3.5, width: capsuleWidth, height: 11), base: base, accent: ink.memory)
@@ -186,18 +195,24 @@ enum MenuBarRenderer {
 
     // MARK: Compact layout
 
-    private static func drawCompact(snapshot: Snapshot, battery: BatterySample?, ink: Ink) -> NSImage {
+    private static func drawCompact(snapshot: Snapshot, battery: BatterySample?, showCPU: Bool, ink: Ink) -> NSImage {
         let letterWidth: CGFloat = 8, barWidth: CGFloat = 34
-        // Two rows normally; three thinner ones when the battery is shown.
-        let letters = battery == nil ? ["C", "R"] : ["C", "R", "B"]
-        let barHeight: CGFloat = battery == nil ? 5.5 : 4
-        let pitch: CGFloat = battery == nil ? 8.5 : 6
-        let fontSize: CGFloat = battery == nil ? 7 : 5.5
+        var letters = showCPU ? ["C", "R"] : ["R"]
+        if battery != nil { letters.append("B") }
+        let barHeight: CGFloat
+        let pitch: CGFloat
+        let fontSize: CGFloat
+        switch letters.count {
+        case 1: (barHeight, pitch, fontSize) = (8, 0, 8)
+        case 2: (barHeight, pitch, fontSize) = (5.5, 8.5, 7)
+        default: (barHeight, pitch, fontSize) = (4, 6, 5.5)
+        }
+        let top = letters.count == 1 ? (height - barHeight) / 2 : height - barHeight - 1.5
         let base = ink.base
 
         return NSImage(size: NSSize(width: letterWidth + barWidth, height: height), flipped: false) { _ in
             for (row, letter) in letters.enumerated() {
-                let y = (height - barHeight - 1.5) - CGFloat(row) * pitch
+                let y = top - CGFloat(row) * pitch
                 let text = NSAttributedString(string: letter, attributes: [
                     .font: NSFont.systemFont(ofSize: fontSize, weight: .bold),
                     .foregroundColor: base.withAlphaComponent(0.7),
@@ -277,10 +292,14 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     func update(with snapshot: Snapshot) {
         guard let button = item.button else { return }
         let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        button.image = MenuBarRenderer.image(snapshot: snapshot, settings: store.settings, dark: dark)
+        let settings = store.settings
+        button.image = MenuBarRenderer.image(snapshot: snapshot, settings: settings, dark: dark)
         let memory = snapshot.memory
-        let summary: String = "CPU \(Int((snapshot.cpu.total * 100).rounded()))%, memory \(ByteFormat.string(memory.used)) of \(ByteFormat.string(memory.total)), pressure \(memory.pressure.label.lowercased())"
-            + (snapshot.battery.map { ", battery \($0.percent)% (\($0.stateLabel.lowercased()))" } ?? "")
+        let prefix = settings.showCPU ? "CPU \(Int((snapshot.cpu.total * 100).rounded()))%, memory" : "Memory"
+        var summary = "\(prefix) \(ByteFormat.string(memory.used)) of \(ByteFormat.string(memory.total)), pressure \(memory.pressure.label.lowercased())"
+        if settings.showBattery, let battery = snapshot.battery {
+            summary += ", battery \(battery.percent)% (\(battery.stateLabel.lowercased()))"
+        }
         button.toolTip = summary
         button.setAccessibilityLabel(summary)
         if debugReports > 0 {

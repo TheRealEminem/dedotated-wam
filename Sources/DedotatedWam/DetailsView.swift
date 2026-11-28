@@ -740,13 +740,17 @@ private struct HeatDetail: View {
 struct MoreCard: View {
     var snapshot: Snapshot
     var heat: Heat
+    var showCPUShortcut: Bool
     var open: (DetailSection) -> Void
 
     var body: some View {
         let storage = storageLine
         let heat = heatLine
-        if storage != nil || heat != nil {
+        if showCPUShortcut || storage != nil || heat != nil {
             VStack(spacing: 4) {
+                if showCPUShortcut {
+                    MoreRow(symbol: "cpu", title: "CPU users", detail: nil, tint: nil) { open(.cpu) }
+                }
                 if let storage {
                     MoreRow(symbol: "internaldrive", title: "Storage", detail: storage.text, tint: storage.tint) { open(.storage) }
                 }
@@ -781,7 +785,7 @@ struct MoreCard: View {
 private struct MoreRow: View {
     var symbol: String
     var title: String
-    var detail: String
+    var detail: String?
     /// Set when the line is a warning: low space, or throttling.
     var tint: Color?
     var action: () -> Void
@@ -803,11 +807,13 @@ private struct MoreRow: View {
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
                 Spacer(minLength: 6)
-                Text(detail)
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(tint ?? Color.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(tint ?? Color.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)

@@ -168,6 +168,10 @@ public struct WamSettings: Codable, Equatable, Sendable {
     /// Adds a battery meter, so the system's own battery icon can be switched off.
     /// Off unless chosen: most Macs already show the system's battery icon.
     public var showBattery: Bool = false
+    /// Shows the CPU meter in the menu bar and the CPU card in the popover.
+    public var showCPU: Bool = false
+    /// Shows the details window shortcuts, auto-close controls, priorities and activity log.
+    public var showExtras: Bool = false
     /// Celsius unless chosen, whatever the Mac's region is set to.
     public var temperatureUnit: TemperatureUnit = .celsius
 
@@ -208,11 +212,14 @@ public struct WamSettings: Codable, Equatable, Sendable {
         func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
             (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
         }
+        seeded = value(.seeded, defaults.seeded)
         refreshSeconds = value(.refreshSeconds, defaults.refreshSeconds)
         menuBarStyle = value(.menuBarStyle, defaults.menuBarStyle)
         cpuGraphStyle = value(.cpuGraphStyle, defaults.cpuGraphStyle)
         colorByPressure = value(.colorByPressure, defaults.colorByPressure)
         showBattery = value(.showBattery, defaults.showBattery)
+        showCPU = value(.showCPU, seeded && !container.contains(.showCPU))
+        showExtras = value(.showExtras, seeded && !container.contains(.showExtras))
         temperatureUnit = value(.temperatureUnit, defaults.temperatureUnit)
         mode = value(.mode, defaults.mode)
         softOnPressureWarning = value(.softOnPressureWarning, defaults.softOnPressureWarning)
@@ -231,8 +238,10 @@ public struct WamSettings: Codable, Equatable, Sendable {
         unlistedPolicy = value(.unlistedPolicy, defaults.unlistedPolicy)
         notify = value(.notify, defaults.notify)
         groups = value(.groups, defaults.groups)
-        seeded = value(.seeded, defaults.seeded)
     }
+
+    /// Keeps the auto-close controls visible whenever a mode is enabled.
+    public var showsAutoClose: Bool { showExtras || mode != .off }
 
     /// The bundle id of the group an app sits in, if any.
     public func groupIndex(forBundleID bundleID: String) -> Int? {

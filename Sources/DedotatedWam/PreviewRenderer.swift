@@ -17,26 +17,20 @@ enum PreviewRenderer {
         log.add(LogEntry(kind: .auto, appName: "Example Browser", bundleID: nil, method: .force, succeeded: true, footprint: 3 << 30, detail: "98% used, pressure critical. Group: Close next."))
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
 
-        renderMenuBar(to: directory.appendingPathComponent("menubar.png"), settings: store.settings)
-
-        for (name, severity, dark) in [("popover-calm", 0, false), ("popover-critical", 2, true)] {
-            monitor.snapshot = sample(severity: severity, settings: store.settings)
-            store.settings.mode = severity == 0 ? .off : .armed
-            let view = PopoverView(monitor: monitor, store: store, log: log, openSettings: {})
-            render(view, dark: dark, to: directory.appendingPathComponent("\(name).png"))
+        for full in [false, true] {
+            let suffix = full ? "" : "-basic"
+            store.settings.showCPU = full
+            store.settings.showBattery = full
+            store.settings.showExtras = full
+            renderMenuBar(to: directory.appendingPathComponent("menubar\(suffix).png"), settings: store.settings)
+            renderPopovers(monitor: monitor, store: store, log: log, directory: directory, suffix: suffix)
+            render(
+                SettingsView(monitor: monitor, store: store, log: log),
+                dark: false,
+                to: directory.appendingPathComponent("settings-general\(suffix).png")
+            )
         }
 
-        monitor.snapshot = sample(severity: 0, settings: store.settings)
-        store.settings.mode = .off
-        if let protected = monitor.snapshot.apps.first(where: { store.settings.isProtected(bundleID: $0.bundleID) }) {
-            let view = PopoverView(monitor: monitor, store: store, log: log, openSettings: {}, confirmingPid: protected.pid)
-            render(view, dark: true, to: directory.appendingPathComponent("popover-confirm.png"))
-        }
-        render(
-            PopoverView(monitor: monitor, store: store, log: log, openSettings: {}, startOnProcesses: true),
-            dark: false,
-            to: directory.appendingPathComponent("popover-processes.png")
-        )
         // The cleaner looks in a pretend home folder built for the occasion, never the real one.
         let pretendHome = makePretendHome()
         let cleaner = CleanerModel(home: pretendHome, runningApps: { ["com.google.Chrome"] })
@@ -48,11 +42,32 @@ enum PreviewRenderer {
         // The cleaner sits below the fold of the Storage tab, so it gets a picture of its own.
         render(CleanerCard(model: cleaner).padding(16).frame(width: DetailsView.size.width), dark: false, to: directory.appendingPathComponent("details-cleaner.png"))
         try? FileManager.default.removeItem(at: pretendHome)
-        for (index, name) in ["settings-general", "settings-autoclose", "settings-priorities", "settings-activity"].enumerated() {
-            let view = SettingsView(monitor: monitor, store: store, log: log, tab: index)
+        for (tab, name) in [(1, "settings-autoclose"), (2, "settings-priorities"), (3, "settings-activity")] {
+            let view = SettingsView(monitor: monitor, store: store, log: log, tab: tab)
             render(view, dark: false, to: directory.appendingPathComponent("\(name).png"))
         }
         print("Previews written to \(directory.path)")
+    }
+
+    private static func renderPopovers(monitor: Monitor, store: SettingsStore, log: ActivityLog, directory: URL, suffix: String) {
+        for (name, severity, dark) in [("popover-calm", 0, false), ("popover-critical", 2, true)] {
+            store.settings.mode = severity == 2 && store.settings.showExtras ? .armed : .off
+            monitor.snapshot = sample(severity: severity, settings: store.settings)
+            let view = PopoverView(monitor: monitor, store: store, log: log, openSettings: {})
+            render(view, dark: dark, to: directory.appendingPathComponent("\(name)\(suffix).png"))
+        }
+
+        store.settings.mode = .off
+        monitor.snapshot = sample(severity: 0, settings: store.settings)
+        if let protected = monitor.snapshot.apps.first(where: { store.settings.isProtected(bundleID: $0.bundleID) }) {
+            let view = PopoverView(monitor: monitor, store: store, log: log, openSettings: {}, confirmingPid: protected.pid)
+            render(view, dark: true, to: directory.appendingPathComponent("popover-confirm\(suffix).png"))
+        }
+        render(
+            PopoverView(monitor: monitor, store: store, log: log, openSettings: {}, startOnProcesses: true),
+            dark: false,
+            to: directory.appendingPathComponent("popover-processes\(suffix).png")
+        )
     }
 
     // MARK: Fake data
@@ -277,10 +292,10 @@ enum PreviewRenderer {
         var rows: [(NSImage, Bool)] = []
         for dark in [false, true] {
             for style in MenuBarStyle.allCases {
-                for graph in CPUGraphStyle.allCases where !(style == .compact && graph == .cores) {
+                let graphs: [CPUGraphStyle] = settings.showCPU && style != .compact ? CPUGraphStyle.allCases : [.history]
+                for graph in graphs {
                     for severity in 0...2 {
                         var variant = settings
-                        variant.showBattery = true // Off by default; the previews still show how it looks.
                         variant.menuBarStyle = style
                         variant.cpuGraphStyle = graph
                         let image = MenuBarRenderer.image(snapshot: sample(severity: severity, settings: settings), settings: variant, dark: dark)

@@ -10,19 +10,29 @@ struct SettingsView: View {
     @Local var tab = 0
 
     var body: some View {
-        TabView(selection: $tab) {
+        // Always give TabView a valid selection, including while it removes the extra tabs.
+        let selection = Binding(
+            get: { store.settings.showsAutoClose ? tab : 0 },
+            set: { tab = store.settings.showsAutoClose ? $0 : 0 }
+        )
+        TabView(selection: selection) {
             GeneralTab(store: store)
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(0)
-            AutoCloseTab(monitor: monitor, store: store)
-                .tabItem { Label("Auto-close", systemImage: "bolt.shield") }
-                .tag(1)
-            PrioritiesTab(monitor: monitor, store: store)
-                .tabItem { Label("Priorities", systemImage: "list.number") }
-                .tag(2)
-            ActivityTab(log: log)
-                .tabItem { Label("Activity", systemImage: "clock.arrow.circlepath") }
-                .tag(3)
+            if store.settings.showsAutoClose {
+                AutoCloseTab(monitor: monitor, store: store)
+                    .tabItem { Label("Auto-close", systemImage: "bolt.shield") }
+                    .tag(1)
+                PrioritiesTab(monitor: monitor, store: store)
+                    .tabItem { Label("Priorities", systemImage: "list.number") }
+                    .tag(2)
+                ActivityTab(log: log)
+                    .tabItem { Label("Activity", systemImage: "clock.arrow.circlepath") }
+                    .tag(3)
+            }
+        }
+        .onChange(of: store.settings.showsAutoClose) { _, showsAutoClose in
+            if !showsAutoClose { tab = 0 }
         }
         .frame(width: 660, height: 560)
     }
@@ -53,25 +63,39 @@ private struct GeneralTab: View {
                 Picker("Show", selection: $store.settings.menuBarStyle) {
                     ForEach(MenuBarStyle.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                Picker("CPU graph", selection: $store.settings.cpuGraphStyle) {
-                    ForEach(CPUGraphStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+                if store.settings.showCPU {
+                    Picker("CPU graph", selection: $store.settings.cpuGraphStyle) {
+                        ForEach(CPUGraphStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .disabled(store.settings.menuBarStyle == .compact)
                 }
-                .disabled(store.settings.menuBarStyle == .compact)
                 Toggle("Turn the memory meter orange or red when memory is tight", isOn: $store.settings.colorByPressure)
-                Toggle(isOn: $store.settings.showBattery) {
-                    Text("Show a battery meter (optional)")
-                    Text("macOS already shows a battery icon. Turn this on if you would rather hide that one and keep everything together.")
-                }
-                .disabled(BatterySampler.sample() == nil)
-                Picker("Temperatures in", selection: $store.settings.temperatureUnit) {
-                    Text("Celsius (°C)").tag(TemperatureUnit.celsius)
-                    Text("Fahrenheit (°F)").tag(TemperatureUnit.fahrenheit)
+                if store.settings.showExtras {
+                    Picker("Temperatures in", selection: $store.settings.temperatureUnit) {
+                        Text("Celsius (°C)").tag(TemperatureUnit.celsius)
+                        Text("Fahrenheit (°F)").tag(TemperatureUnit.fahrenheit)
+                    }
                 }
                 Picker("Update every", selection: $store.settings.refreshSeconds) {
                     Text("1 second").tag(1.0)
                     Text("2 seconds").tag(2.0)
                     Text("3 seconds").tag(3.0)
                     Text("5 seconds").tag(5.0)
+                }
+            }
+            Section("Features") {
+                Toggle(isOn: $store.settings.showCPU) {
+                    Text("Show CPU usage")
+                    Text("Adds a CPU meter to the menu bar and a CPU card to the menu.")
+                }
+                Toggle(isOn: $store.settings.showBattery) {
+                    Text("Show battery meter")
+                    Text("macOS already shows a battery icon. Turn this on if you would rather hide that one and keep everything together.")
+                }
+                .disabled(BatterySampler.sample() == nil)
+                Toggle(isOn: $store.settings.showExtras) {
+                    Text("Show extra tools")
+                    Text("Details window (CPU users, storage and cleaner, heat), automatic closing, priorities and the activity log.")
                 }
             }
         }

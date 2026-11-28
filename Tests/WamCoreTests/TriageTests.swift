@@ -511,6 +511,41 @@ private let running = [
 }
 
 @Suite struct SettingsTests {
+    @Test func freshInstallDefaultsToMemoryMonitoring() {
+        let settings = WamSettings()
+        #expect(!settings.showCPU)
+        #expect(!settings.showExtras)
+        #expect(!settings.showsAutoClose)
+    }
+
+    @Test func upgradingKeepsCPUAndExtrasVisible() throws {
+        let settings = try JSONDecoder().decode(WamSettings.self, from: Data(#"{"seeded": true}"#.utf8))
+        #expect(settings.showCPU)
+        #expect(settings.showExtras)
+        #expect(settings.showsAutoClose)
+    }
+
+    @Test(arguments: [#"{"seeded": false}"#, "{}"])
+    func missingFeatureKeysOnFreshInstallDefaultToOff(json: String) throws {
+        let settings = try JSONDecoder().decode(WamSettings.self, from: Data(json.utf8))
+        #expect(!settings.showCPU)
+        #expect(!settings.showExtras)
+    }
+
+    @Test func explicitCPUPreferenceWinsOnUpgrade() throws {
+        let settings = try JSONDecoder().decode(WamSettings.self, from: Data(#"{"seeded": true, "showCPU": false}"#.utf8))
+        #expect(!settings.showCPU)
+        #expect(settings.showExtras)
+    }
+
+    @Test(arguments: [AutoCloseMode.notifyOnly, .armed])
+    func enabledModeKeepsAutoCloseControlsVisible(mode: AutoCloseMode) {
+        var settings = WamSettings()
+        settings.mode = mode
+        #expect(!settings.showExtras)
+        #expect(settings.showsAutoClose)
+    }
+
     @Test func missingKeysFallBackToDefaults() throws {
         let decoded = try JSONDecoder().decode(WamSettings.self, from: Data(#"{"mode":"armed","softUsedPercent":85}"#.utf8))
         #expect(decoded.mode == .armed)
@@ -520,7 +555,8 @@ private let running = [
     }
 
     @Test func roundTrips() throws {
-        let original = settings()
+        var original = settings()
+        original.seeded = true
         let decoded = try JSONDecoder().decode(WamSettings.self, from: JSONEncoder().encode(original))
         #expect(decoded == original)
     }

@@ -19,6 +19,7 @@ macOS menu bar app: CPU and memory meters, plus automatic closing of apps under 
 ## Rules that matter
 
 - Auto-close must default to off (`WamSettings.mode`), and a test pins this.
+- CPU (`showCPU`) and the extra tools (`showExtras`) default to off for fresh installs and on when an upgrade is missing those settings. Auto-close UI is always shown while `mode != .off`. Tests pin these rules.
 - macOS memory pressure "Warning" alone must not trigger closing by default (`softOnPressureWarning`): a busy Mac sits at Warning for hours while working fine. A test pins this too.
 - After any change to what gets closed or how, run `Scripts/drill.sh`. It is the only check that closes real processes, and it may close only its own throwaway targets.
 - The sampling and triage loop runs on its own queue, not the main thread, so it keeps working when the UI is starved. Keep UI work out of `Monitor.tick`.
@@ -35,7 +36,7 @@ macOS menu bar app: CPU and memory meters, plus automatic closing of apps under 
 
 ## Checking UI changes
 
-- `--render-previews <folder>` draws every menu bar style, the popover, each tab of the details window, the cleaner and each settings tab into PNGs with made-up data.
+- `--render-previews <folder>` draws every menu bar style, the popover and General settings into PNGs with made-up data. The first-run versions end in `-basic.png`. The versions with all features enabled keep their original names, as do the details tabs, cleaner and other settings tabs.
 - `--print-snapshot` prints live readings and the current closing order, then CPU users, heat, storage and what the cleaner would offer (it only looks).
 - `--open-details cpu|storage|heat` opens the details window at launch, for a look at the real window with live data.
 - `--drill <bundle id | process:name> ...` runs the real monitor as if memory were critical, with in-memory settings that list only those targets. Use it through `Scripts/drill.sh`.

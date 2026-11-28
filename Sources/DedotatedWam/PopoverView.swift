@@ -51,16 +51,23 @@ struct PopoverView: View {
     private var snapshot: Snapshot { monitor.snapshot }
 
     var body: some View {
+        let settings = store.settings
         VStack(alignment: .leading, spacing: 12) {
             header
             MemoryCard(snapshot: snapshot)
-            CPUCard(snapshot: snapshot) { openDetails(.cpu) }
-            if let battery = snapshot.battery {
-                BatteryCard(battery: battery) { openDetails(.heat) }
+            if settings.showCPU {
+                CPUCard(snapshot: snapshot, open: settings.showExtras ? { openDetails(.cpu) } : nil)
             }
-            MoreCard(snapshot: snapshot, heat: Heat(store.settings), open: openDetails)
-            AppsCard(snapshot: snapshot, settings: store.settings, log: log, confirmingPid: confirmingPid, showProcesses: startOnProcesses)
-            AutoCloseCard(snapshot: snapshot, store: store, lastEntry: log.entries.first)
+            if settings.showBattery, let battery = snapshot.battery {
+                BatteryCard(battery: battery, open: settings.showExtras ? { openDetails(.heat) } : nil)
+            }
+            if settings.showExtras {
+                MoreCard(snapshot: snapshot, heat: Heat(settings), showCPUShortcut: !settings.showCPU, open: openDetails)
+            }
+            AppsCard(snapshot: snapshot, settings: settings, log: log, confirmingPid: confirmingPid, showProcesses: startOnProcesses)
+            if settings.showsAutoClose {
+                AutoCloseCard(snapshot: snapshot, store: store, lastEntry: log.entries.first)
+            }
             footer
         }
         .padding(14)
@@ -89,6 +96,15 @@ struct PopoverView: View {
         HStack {
             Button("Settings…", action: openSettings)
             Spacer()
+            if !store.settings.showExtras {
+                Button(action: openSettings) {
+                    Text("More features…")
+                        .underline()
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
             Button("Quit") { NSApp.terminate(nil) }
         }
         .controlSize(.small)
@@ -225,7 +241,7 @@ private struct MemoryCard: View {
 
 private struct CPUCard: View {
     var snapshot: Snapshot
-    var open: () -> Void
+    var open: (() -> Void)?
 
     var body: some View {
         let cpu = snapshot.cpu
@@ -234,7 +250,7 @@ private struct CPUCard: View {
                 title: "CPU",
                 value: "\(Int((cpu.total * 100).rounded()))%",
                 detail: "user \(Int((cpu.user * 100).rounded()))% · system \(Int((cpu.system * 100).rounded()))%",
-                opens: true
+                opens: open != nil
             )
             HStack(alignment: .bottom, spacing: 10) {
                 Sparkline(values: snapshot.cpuHistory, color: Palette.app)
@@ -258,7 +274,7 @@ private struct CPUCard: View {
 
 private struct BatteryCard: View {
     var battery: BatterySample
-    var open: () -> Void
+    var open: (() -> Void)?
 
     var body: some View {
         let color = battery.severity == 0 ? Color(nsColor: .systemGreen) : Palette.severity(battery.severity)
@@ -267,7 +283,7 @@ private struct BatteryCard: View {
                 title: "Battery",
                 value: "\(battery.percent)%",
                 detail: [battery.stateLabel, battery.remainingLabel].compactMap { $0 }.joined(separator: " · "),
-                opens: true
+                opens: open != nil
             )
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
@@ -380,7 +396,7 @@ private struct AppsCard: View {
     }
 
     private func group(forBundleID bundleID: String?) -> TriageGroup? {
-        guard let bundleID, let index = settings.groupIndex(forBundleID: bundleID) else { return nil }
+        guard settings.showsAutoClose, let bundleID, let index = settings.groupIndex(forBundleID: bundleID) else { return nil }
         return settings.groups[index]
     }
 }
