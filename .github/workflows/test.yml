@@ -1,0 +1,46 @@
+name: Test
+
+# The fast check: unit tests, and a build of the app with a quick launch check.
+# The universal build and the disk image are release.yml's job.
+on:
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Show the toolchain
+        run: |
+          xcode-select -p
+          swift --version
+      - name: Run the tests
+        run: Scripts/test.sh
+
+  build:
+    name: Build and launch
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the app
+        run: Scripts/build-app.sh
+      - name: Launch check
+        run: Scripts/smoke.sh

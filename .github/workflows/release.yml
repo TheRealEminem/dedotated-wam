@@ -1,0 +1,149 @@
+name: Release
+
+# Builds the universal disk image and checks it on Apple silicon and Intel.
+#   Pushing a v* tag (or running this by hand on a tag) also publishes the GitHub release.
+#   Running it by hand on a branch, or a pull request that touches packaging, is a test build:
+#   the same checks, the disk image kept as a run artifact for a few days, nothing published.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Scripts/build-app.sh
+      - Scripts/smoke.sh
+      - Resources/Info.plist
+      - Package.swift
+
+permissions:
+  contents: read
+
+# A newer test build replaces an older one. A release is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run the tests
+        run: Scripts/test.sh
+
+  build:
+    name: Universal disk image
+    runs-on: macos-26
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the version (a tag must match it)
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Info.plist says $version"
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $REF_NAME does not match CFBundleShortVersionString $version in Resources/Info.plist (expected tag v$version)."
+            exit 1
+          fi
+      - name: Build for Apple silicon and Intel, and pack the disk image
+        run: Scripts/build-app.sh --dmg
+      - name: Check the app holds both architectures
+        run: |
+          bin="build/Dedotated Wam.app/Contents/MacOS/DedotatedWam"
+          echo "Architectures: $(lipo -archs "$bin")"
+          for arch in arm64 x86_64; do
+            lipo "$bin" -verify_arch "$arch" || { echo "::error::The app binary has no $arch slice."; exit 1; }
+          done
+      - name: Check the three release files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cd dist
+          ls -l
+          shasum -a 256 -c "DedotatedWam-$VERSION.dmg.sha256"
+          cmp DedotatedWam.dmg "DedotatedWam-$VERSION.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: disk-image
+          path: |
+            dist/DedotatedWam.dmg
+            dist/DedotatedWam-${{ steps.version.outputs.version }}.dmg
+            dist/DedotatedWam-${{ steps.version.outputs.version }}.dmg.sha256
+          if-no-files-found: error
+          retention-days: 5
+
+  # Opens the disk image the way a user would and launches the app from it, on each kind of Mac
+  # and on the oldest and newest macOS that GitHub offers.
+  smoke:
+    name: Launch from the disk image (${{ matrix.runner }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: disk-image
+          path: dist
+      - name: Mount the disk image and launch the app from it
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          (cd dist && shasum -a 256 -c "DedotatedWam-$VERSION.dmg.sha256")
+          volume="$RUNNER_TEMP/volume"
+          hdiutil attach dist/DedotatedWam.dmg -nobrowse -readonly -mountpoint "$volume"
+          trap 'hdiutil detach "$volume" -force' EXIT
+          [ -L "$volume/Applications" ] || { echo "The disk image has no Applications shortcut" >&2; exit 1; }
+          for arch in arm64 x86_64; do
+            lipo "$volume/Dedotated Wam.app/Contents/MacOS/DedotatedWam" -verify_arch "$arch"
+          done
+          Scripts/smoke.sh "$volume/Dedotated Wam.app"
+
+  publish:
+    name: Publish the GitHub release
+    needs: [test, build, smoke]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: disk-image
+          path: dist
+      - name: Create the release with its three files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          # An existing release is never replaced. To redo one, delete it by hand first.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::A release for $TAG already exists. Nothing was changed."
+            exit 1
+          fi
+          cd dist
+          gh release create "$TAG" --verify-tag --title "Dedotated Wam $VERSION" --generate-notes \
+            DedotatedWam.dmg "DedotatedWam-$VERSION.dmg" "DedotatedWam-$VERSION.dmg.sha256"

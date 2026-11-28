@@ -39,8 +39,21 @@ macOS menu bar app: CPU and memory meters, plus automatic closing of apps under 
 
 - `docs/` is the public download page (GitHub Pages, from `main`). One file, `docs/index.html`, with its own look: black circuit board, gold contacts, LED meter. Screenshots there must come from `--render-previews`, never from the live app, and never the Priorities tab, which lists the real installed apps.
 - The page's button links to `releases/latest/download/DedotatedWam.dmg`, so every release must carry that file as well as the versioned one and its `.sha256`. `Scripts/build-app.sh --dmg` makes all three.
-- Before a release: bump both versions in `Resources/Info.plist`, run `Scripts/test.sh` and `Scripts/drill.sh`, then build the disk image.
+- Before a release: bump both versions in `Resources/Info.plist` and run `Scripts/test.sh` and `Scripts/drill.sh`. Pushing the tag builds and publishes the disk image (see CI); `Scripts/build-app.sh --dmg` still builds it by hand.
 
 ## CI
 
-None yet. If CI is added, it needs a macOS runner and should run `Scripts/test.sh` and `Scripts/build-app.sh`; a release should also run `Scripts/build-app.sh --dmg`. `Scripts/drill.sh` opens real apps, so it is a check for a Mac with a logged-in user, not for a runner.
+GitHub Actions, in `.github/workflows`. The repo is public, so runner minutes are free and the only cost is waiting.
+
+- `test.yml` (**Test**) runs on every pull request and push to `main`, except when only `*.md`, `docs/` or `LICENSE` changed. Two jobs side by side on `macos-26`: **Unit tests** (`Scripts/test.sh`) and **Build and launch** (`Scripts/build-app.sh`, then `Scripts/smoke.sh`).
+- `release.yml` (**Release**) runs when a `v*` tag is pushed, by hand, and on pull requests that touch packaging (`Scripts/build-app.sh`, `Scripts/smoke.sh`, `Resources/Info.plist`, `Package.swift` or the workflow itself). Jobs:
+  - **Unit tests**.
+  - **Universal disk image**: `Scripts/build-app.sh --dmg`, then checks that the app holds `arm64` and `x86_64` and that the three release files agree. On a tag it first checks the tag equals `v` + `CFBundleShortVersionString` and fails before building if not.
+  - **Launch from the disk image**: mounts the image and runs `Scripts/smoke.sh` on the app inside, on `macos-15`, `macos-15-intel`, `macos-26` and `macos-26-intel`.
+  - **Publish the GitHub release**: tags only. Attaches `DedotatedWam.dmg`, `DedotatedWam-<version>.dmg` and its `.sha256`. It refuses to touch a release that already exists.
+- Without a tag, a Release run is a test build: every check runs, nothing is published, and the disk image is the `disk-image` artifact on the run for 5 days.
+- To release: bump both versions in `Resources/Info.plist`, run `Scripts/drill.sh` on a Mac, merge, then push the tag `v<version>`. The release gets generated notes; edit them on GitHub afterwards.
+- `Scripts/smoke.sh [app]` is the launch check: signature, `--print-snapshot` and `--render-previews`. It closes nothing, so it is safe anywhere.
+- `Scripts/drill.sh` never runs in CI: it opens and closes real apps, so it needs a Mac with a logged-in user.
+- Runners have full Xcode, not just the Command Line Tools. `Scripts/test.sh` works with both; keep it that way instead of special-casing the workflows.
+- Runner labels are pinned (`macos-26`, not `macos-latest`) so a new image is a deliberate change. GitHub has no macOS 14 runner, so macOS 15 is the oldest system the release is launched on.
