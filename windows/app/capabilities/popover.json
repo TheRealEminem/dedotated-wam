@@ -1,0 +1,6 @@
+{
+  "identifier": "popover",
+  "description": "Listen for live readings and settings requests in the local popover.",
+  "windows": ["popover-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

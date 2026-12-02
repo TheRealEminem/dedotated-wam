@@ -50,4 +50,14 @@ macOS menu bar app: CPU and memory meters, plus automatic closing of apps under 
 
 ## CI
 
-None yet. If CI is added, it needs a macOS runner and should run `Scripts/test.sh` and `Scripts/build-app.sh`; a release should also run `Scripts/build-app.sh --dmg`. `Scripts/drill.sh` opens real apps, so it is a check for a Mac with a logged-in user, not for a runner.
+- `.github/workflows/test.yml` runs `core-tests` and `windows-build` in parallel on pull requests and pushes to any branch that change `windows/**` or the workflow itself.
+- `.github/workflows/release.yml` (Windows build) runs on manual dispatch. The `plan` job selects x64, arm64, or both, and `build` packages and smoke-tests each selected target before uploading the NSIS installer. Start an x64 test build with `gh workflow run release.yml -f platforms=windows-x64`.
+- The Windows app itself can only be built and tested on the Windows runners. The pure Rust core tests also run on Linux.
+- The macOS app still has no CI. `Scripts/drill.sh` opens real apps and must only run on a Mac with a logged-in user. Never run it on a CI runner.
+
+## Windows
+
+- `windows/` is a Rust workspace. `core/` holds portable rules and tests, `app/` holds the Tauri 2 tray app, and `ui/` holds its static popover.
+- Run `cargo test --manifest-path windows/Cargo.toml -p wam-core` from the repository root. From `windows/app`, use `npx --yes @tauri-apps/cli@2 dev` or `npx --yes @tauri-apps/cli@2 build --target <triple>`. Use `dedotated-wam --self-test --self-test-out <path>` for a headless sample.
+- Keep first run simple with CPU off by default. A protected app or process needs two explicit clicks for either quit action. Create the popover on open and destroy it on close. Auto-close is outside the first Windows version.
+- Building the Windows installer and testing live Win32 behavior require a Windows runner. The portable core and the macOS development fallback can be checked locally.

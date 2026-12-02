@@ -1,0 +1,106 @@
+name: Windows build
+
+# The repo's v* tags are Mac releases made by hand. Wire in tag releases when
+# the Windows app joins the release. A tag must always build all platforms.
+'on':
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Windows platforms to build
+        type: choice
+        options: [all, windows-x64, windows-arm64]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Select platforms
+        id: matrix
+        shell: bash
+        env:
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+        run: |
+          platforms='[
+            {"name":"windows-x64","runner":"windows-latest","target":"x86_64-pc-windows-msvc"},
+            {"name":"windows-arm64","runner":"windows-11-arm","target":"aarch64-pc-windows-msvc"}
+          ]'
+          matrix=$(jq -ce --arg platforms "$PLATFORMS" \
+            'map(select($platforms == "all" or .name == $platforms)) | select(length > 0)' \
+            <<< "$platforms")
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: windows -> target
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Run core tests
+        run: cargo test --manifest-path windows/Cargo.toml -p wam-core
+      - name: Build NSIS installer
+        shell: pwsh
+        working-directory: windows/app
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: npx --yes @tauri-apps/cli@2 build --target "$env:BUILD_TARGET"
+      - name: Smoke test Windows executable
+        shell: pwsh
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          $exe = (Resolve-Path -LiteralPath "windows/target/$env:BUILD_TARGET/release/dedotated-wam.exe").Path
+          $output = Join-Path $env:RUNNER_TEMP "wam-self-test-$([guid]::NewGuid()).json"
+          $arguments = '--self-test --self-test-out "{0}"' -f $output
+          $process = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Self-test exited with code $($process.ExitCode)."
+          }
+          if (-not (Test-Path -LiteralPath $output -PathType Leaf)) {
+            throw "Self-test did not write $output."
+          }
+          $json = Get-Content -LiteralPath $output -Raw
+          Write-Output $json
+          $result = ConvertFrom-Json -InputObject $json
+          if (-not ($result.memory.total_bytes -gt 0)) {
+            throw 'Self-test must report positive memory.total_bytes.'
+          }
+          if (-not ($result.groups -is [System.Collections.IList] -and @($result.groups).Count -gt 0)) {
+            throw 'Self-test must report a nonempty groups array.'
+          }
+          if (-not ($result.processes -is [System.Collections.IList] -and @($result.processes).Count -gt 0)) {
+            throw 'Self-test must report a nonempty processes array.'
+          }
+      - name: Upload NSIS installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DedotatedWam-windows-${{ matrix.name }}
+          path: windows/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+          retention-days: 7
+          if-no-files-found: error
