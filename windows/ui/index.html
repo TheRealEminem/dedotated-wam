@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Dedotated Wam</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <main id="popover">
+    <header class="header">
+      <h1>Dedotated Wam</h1>
+      <span id="pressure" class="pressure" hidden></span>
+    </header>
+
+    <section id="monitor-panel">
+      <section class="card" aria-labelledby="memory-title">
+        <div class="card-heading">
+          <h2 id="memory-title">Memory</h2>
+          <span id="memory-percent" class="metric">—</span>
+        </div>
+        <p id="memory-total" class="secondary">Reading memory…</p>
+        <div id="memory-bar" class="memory-bar" role="img" aria-label="Memory breakdown"></div>
+        <ul id="memory-legend" class="legend"></ul>
+        <div class="chart-line">
+          <canvas id="memory-history" aria-label="Memory usage over the last three minutes" role="img"></canvas>
+          <div id="commit" class="commit" hidden>
+            <span class="secondary">Committed</span>
+            <span id="commit-total"></span>
+          </div>
+        </div>
+      </section>
+
+      <section id="cpu-card" class="card" aria-labelledby="cpu-title" hidden>
+        <div class="card-heading">
+          <h2 id="cpu-title">CPU</h2>
+          <span id="cpu-percent" class="metric">—</span>
+        </div>
+        <div class="chart-line">
+          <canvas id="cpu-history" aria-label="CPU usage over the last three minutes" role="img"></canvas>
+          <div id="cpu-cores" class="cores" role="img" aria-label="Load per logical core" hidden></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="biggest-title">
+        <div class="card-heading">
+          <h2 id="biggest-title">Biggest</h2>
+          <div class="segmented" role="group" aria-label="Show">
+            <button id="show-apps" type="button" aria-pressed="true">Apps</button>
+            <button id="show-processes" type="button" aria-pressed="false">Processes</button>
+          </div>
+        </div>
+        <p id="process-state" class="secondary">Reading processes…</p>
+        <ul id="process-list" class="process-list" aria-label="Apps using the most memory"></ul>
+        <p id="quit-status" class="status" role="status" hidden></p>
+      </section>
+
+      <footer>
+        <button id="open-settings" type="button">Settings…</button>
+        <button id="more-features" class="text-button" type="button">More features…</button>
+        <button id="quit-monitor" type="button" title="Quit Dedotated Wam">Quit</button>
+      </footer>
+    </section>
+
+    <section id="settings-panel" hidden>
+      <section class="card settings-card" aria-labelledby="settings-title">
+        <h2 id="settings-title">Settings</h2>
+        <form id="settings-form">
+          <fieldset id="settings-fields" disabled>
+            <label class="setting">
+              <span>Open at login</span>
+              <input name="open_at_login" type="checkbox">
+            </label>
+            <label class="setting">
+              <span>Show CPU usage</span>
+              <input name="show_cpu" type="checkbox">
+            </label>
+            <label class="setting">
+              <span>Turn the meter orange or red when memory is tight</span>
+              <input name="color_by_pressure" type="checkbox">
+            </label>
+            <label class="setting">
+              <span>Update every</span>
+              <select name="refresh_seconds">
+                <option value="1">1 second</option>
+                <option value="2">2 seconds</option>
+                <option value="3">3 seconds</option>
+                <option value="5">5 seconds</option>
+              </select>
+            </label>
+          </fieldset>
+        </form>
+        <p id="settings-status" class="status" role="status" hidden></p>
+      </section>
+      <footer class="settings-footer">
+        <button id="back" type="button">Done</button>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>
